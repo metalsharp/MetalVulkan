@@ -1,0 +1,252 @@
+From 4c828e12564dfca3673447da648e50d4dde8025c Mon Sep 17 00:00:00 2001
+From: GloriousEggroll <gloriouseggroll@gmail.com>
+Date: Tue, 18 Aug 2026 15:00:00 -0600
+Subject: [PATCH 1/4] vkd3d: Bound present waits during swapchain teardown
+
+The swapchain drain path sets skip_waits and waits for the present-wait queue
+to become empty. However, the worker may already be blocked in an infinite
+vkWaitForPresentKHR or vkWaitForPresent2KHR call by then. If the native window
+surface is withdrawn before its final presentation completes, that wait may
+never return and swapchain teardown deadlocks.
+
+Use bounded waits and check skip_waits between attempts. Mark waits skippable
+both while replacing a native swapchain and before joining the waiter during
+final cleanup. Normal presentations still complete in a single wait, while
+teardown can interrupt a stalled wait within 100 ms. Also read skip_waits under
+its mutex to avoid a data race.
+---
+ libs/vkd3d/swapchain.c | 39 +++++++++++++++++++++++++++++++++------
+ 1 file changed, 33 insertions(+), 6 deletions(-)
+
+diff --git a/libs/vkd3d/swapchain.c b/libs/vkd3d/swapchain.c
+index e5aa770c..a75a9b8b 100644
+--- a/libs/vkd3d/swapchain.c
++++ b/libs/vkd3d/swapchain.c
+@@ -17,6 +17,7 @@
+  */
+ 
+ #define VKD3D_DBG_CHANNEL VKD3D_DBG_CHANNEL_API
++#define VKD3D_PRESENT_WAIT_POLL_NS (100ull * 1000 * 1000)
+ 
+ #ifdef _WIN32
+ #include "vkd3d_win32.h"
+@@ -542,6 +543,10 @@ static void dxgi_vk_swap_chain_cleanup_low_latency(struct dxgi_vk_swap_chain *ch
+ 
+ static void dxgi_vk_swap_chain_cleanup_waiter_thread(struct dxgi_vk_swap_chain *chain)
+ {
++    pthread_mutex_lock(&chain->wait_thread.lock);
++    chain->wait_thread.skip_waits = true;
++    pthread_mutex_unlock(&chain->wait_thread.lock);
++
+     dxgi_vk_swap_chain_push_present_id(chain, 0, 0, 0, true);
+     pthread_join(chain->wait_thread.thread, NULL);
+     pthread_mutex_destroy(&chain->wait_thread.lock);
+@@ -1674,6 +1679,16 @@ static void dxgi_vk_swap_chain_drain_waiter(struct dxgi_vk_swap_chain *chain)
+     pthread_mutex_unlock(&chain->wait_thread.lock);
+ }
+ 
++static bool dxgi_vk_swap_chain_should_skip_present_waits(struct dxgi_vk_swap_chain *chain)
++{
++    bool skip_waits;
++
++    pthread_mutex_lock(&chain->wait_thread.lock);
++    skip_waits = chain->wait_thread.skip_waits;
++    pthread_mutex_unlock(&chain->wait_thread.lock);
++    return skip_waits;
++}
++
+ static void dxgi_vk_swap_chain_destroy_swapchain_in_present_task(struct dxgi_vk_swap_chain *chain)
+ {
+     const struct vkd3d_vk_device_procs *vk_procs = &chain->queue->device->vk_procs;
+@@ -3700,8 +3715,10 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
+         {
+             cookie = vkd3d_queue_timeline_trace_register_present_wait(timeline_trace, entry.id);
+             /* In skip wait mode we just need to make sure that we signal latency fences properly. */
+-            if (!chain->wait_thread.skip_waits)
++            if (!dxgi_vk_swap_chain_should_skip_present_waits(chain))
+             {
++                VkResult vr;
++
+                 /* We don't really care if we observed OUT_OF_DATE or something here. */
+                 if (chain->present.wait2)
+                 {
+@@ -3709,14 +3726,24 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
+                     memset(&wait_info, 0, sizeof(wait_info));
+                     wait_info.sType = VK_STRUCTURE_TYPE_PRESENT_WAIT_2_INFO_KHR;
+                     wait_info.presentId = entry.id;
+-                    wait_info.timeout = UINT64_MAX;
+-                    VK_CALL(vkWaitForPresent2KHR(chain->queue->device->vk_device, chain->present.vk_swapchain,
+-                            &wait_info));
++                    wait_info.timeout = VKD3D_PRESENT_WAIT_POLL_NS;
++                    do
++                    {
++                        vr = VK_CALL(vkWaitForPresent2KHR(chain->queue->device->vk_device,
++                                chain->present.vk_swapchain, &wait_info));
++                    }
++                    while (vr == VK_TIMEOUT &&
++                            !dxgi_vk_swap_chain_should_skip_present_waits(chain));
+                 }
+                 else
+                 {
+-                    VK_CALL(vkWaitForPresentKHR(chain->queue->device->vk_device, chain->present.vk_swapchain,
+-                            entry.id, UINT64_MAX));
++                    do
++                    {
++                        vr = VK_CALL(vkWaitForPresentKHR(chain->queue->device->vk_device,
++                                chain->present.vk_swapchain, entry.id, VKD3D_PRESENT_WAIT_POLL_NS));
++                    }
++                    while (vr == VK_TIMEOUT &&
++                            !dxgi_vk_swap_chain_should_skip_present_waits(chain));
+                 }
+             }
+             vkd3d_queue_timeline_trace_complete_present_wait(timeline_trace, cookie);
+-- 
+2.56.1
+
+From 184437d92e8a815f4670def675bda45543b37d5d Mon Sep 17 00:00:00 2001
+From: GloriousEggroll <gloriouseggroll@gmail.com>
+Date: Mon, 19 Oct 2026 12:00:00 -0600
+Subject: [PATCH 2/4] vkd3d: Don't read the parent process image for engine
+ detection.
+
+Commit 142d72f ("vkd3d: Also try to detect UE version from parent
+process.") reads the parent process's version resource with
+GetFileVersionInfo(), which maps the parent's executable into the game
+process. When the parent is an Easy Anti-Cheat bootstrapper, EAC sees
+that image and kicks the game with "Violation 8 - Untrusted system file":
+Star Citizen flags StarCitizen_Launcher.exe (error 30033) and Hunt:
+Showdown flags hunt.exe. Inside Steam the EAC runtime hides it, but
+non-Steam launches such as the RSI launcher are affected since
+GE-Proton11-7, which was the first release with that commit.
+
+Drop the parent-process probe. Unreal Engine detection falls back to the
+game's own image and the existing filesystem checks, as before 142d72f.
+
+https://github.com/GloriousEggroll/proton-ge-custom/issues/858
+https://github.com/HansKristian-Work/vkd3d-proton/issues/3348
+---
+ libs/vkd3d-common/platform.c | 27 ++++-----------------------
+ 1 file changed, 4 insertions(+), 23 deletions(-)
+
+diff --git a/libs/vkd3d-common/platform.c b/libs/vkd3d-common/platform.c
+index e203487e..11dec260 100644
+--- a/libs/vkd3d-common/platform.c
++++ b/libs/vkd3d-common/platform.c
+@@ -290,8 +290,6 @@ enum vkd3d_application_engine_class vkd3d_get_engine_version(uint32_t *major, ui
+     WCHAR exe_path[VKD3D_PATH_MAX], path[VKD3D_PATH_MAX];
+     enum vkd3d_application_engine_class engine_class;
+     const WCHAR *name;
+-    HMODULE ntdll;
+-    DWORD size;
+ 
+     *major = *minor = *patch = 0;
+     GetModuleFileNameW(NULL, exe_path, VKD3D_PATH_MAX);
+@@ -311,27 +309,10 @@ enum vkd3d_application_engine_class vkd3d_get_engine_version(uint32_t *major, ui
+     if ((engine_class = get_engine_version_from_exe(path, major, minor, patch, false)))
+         return engine_class;
+ 
+-    if ((ntdll = GetModuleHandleA("ntdll.dll")))
+-    {
+-        PFN_NtQueryInformationProcess pfn_NtQueryInformationProcess;
+-        PROCESS_BASIC_INFORMATION pbi;
+-        HANDLE parent;
+-
+-        pfn_NtQueryInformationProcess =
+-            (PFN_NtQueryInformationProcess)(void *)GetProcAddress(ntdll, "NtQueryInformationProcess");
+-
+-        if (pfn_NtQueryInformationProcess &&
+-            !pfn_NtQueryInformationProcess(GetCurrentProcess(), ProcessBasicInformation, &pbi, sizeof(pbi), NULL) &&
+-           (parent = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pbi.InheritedFromUniqueProcessId)))
+-        {
+-            size = ARRAY_SIZE(path);
+-            if (QueryFullProcessImageNameW(parent, 0, path, &size))
+-                engine_class = get_engine_version_from_exe(path, major, minor, patch, false);
+-            CloseHandle(parent);
+-            if (engine_class)
+-                return engine_class;
+-        }
+-    }
++    /* Don't read the parent process's image for its version info.
++     * GetFileVersionInfo() maps the file into this process, and when the
++     * parent is an EAC bootstrapper (e.g. StarCitizen_Launcher.exe, hunt.exe)
++     * EAC reports it as an untrusted system file and kicks the game. */
+ 
+     /* Dubious checks where we spelunk the filesystem. */
+ 
+-- 
+2.56.1
+
+From 9fe3c92831bd7aa0a19d2b5310b02632539229f1 Mon Sep 17 00:00:00 2001
+From: GloriousEggroll <gloriouseggroll@gmail.com>
+Date: Sat, 28 Nov 2026 00:00:00 +0000
+Subject: [PATCH 3/4] vkd3d: Clamp wave size for Silent Hill: Townfall.
+
+Some of its compute shaders require WaveSize 32. On wave64-only GPUs
+such as Vega and Renoir, vkd3d-proton rejects them ("Required WaveSize
+range [32, 32], but supported range is [64, 64].") and the game hangs
+the GPU with VK_ERROR_DEVICE_LOST when entering Sta. Amelia.
+
+Applying CLAMP_WAVE_SIZE_TO_THREAD_GROUP32 to all shaders, as for other
+UE5 games, let the reporter get past that point on RADV Renoir.
+
+Co-authored-by: Gilberto Ferreira <10462980+gilbertoferreira@users.noreply.github.com>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ libs/vkd3d/vkd3d_proton_app_workarounds.json | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/libs/vkd3d/vkd3d_proton_app_workarounds.json b/libs/vkd3d/vkd3d_proton_app_workarounds.json
+index 9d05bdbc..e260026f 100644
+--- a/libs/vkd3d/vkd3d_proton_app_workarounds.json
++++ b/libs/vkd3d/vkd3d_proton_app_workarounds.json
+@@ -705,6 +705,14 @@
+       },
+       "name" : "HalfSwordUE5-Win64-Shipping.exe"
+     },
++    {
++      "shaderQuirks" : {
++        "defaultQuirks" : [ "CLAMP_WAVE_SIZE_TO_THREAD_GROUP32" ],
++        "perEntryQuirks" : {},
++        "perHashQuirks" : {}
++      },
++      "name" : "Townfall.exe"
++    },
+     {
+       "shaderQuirks" : {
+         "defaultQuirks" : [ "CLAMP_WAVE_SIZE_TO_THREAD_GROUP32" ],
+-- 
+2.56.1
+
+From 54bcc0514d236a402ba4c2b094ee5cfb31ef8d37 Mon Sep 17 00:00:00 2001
+From: Catalin <catalinb13@gmail.com>
+Date: Thu, 10 Dec 2026 12:39:13 +0200
+Subject: [PATCH 4/4] vkd3d: Print the version string of dirty-tree builds.
+
+The INFO build line only shows the build hash, so a modified build looks
+like upstream apart from the '+'. Also print vkd3d_version, which
+GE-Proton tags with "-GE-Proton(dirty)" when the tree carries patches,
+so bug reports show that the build is not upstream vkd3d-proton.
+
+Cherry-picked from GloriousEggroll/proton-ge-custom
+patches/vkd3d-proton/0003 (context differed in the MetalSharp tree;
+applied by hand, same change).
+---
+ libs/vkd3d/device.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/libs/vkd3d/device.c b/libs/vkd3d/device.c
+index f7c1735d..9c04513f 100644
+--- a/libs/vkd3d/device.c
++++ b/libs/vkd3d/device.c
+@@ -700,7 +700,7 @@ static HRESULT vkd3d_instance_init(struct vkd3d_instance *instance,
+     /* Builds from dirty trees generate vkd3d_version ending with a '+'. */
+     dirty_tree_build = sizeof(vkd3d_version) >= 2 && vkd3d_version[sizeof(vkd3d_version) - 2] == '+';
+     if (dirty_tree_build)
+-        INFO("vkd3d-proton - build: %015"PRIx64"+.\n", vkd3d_build >> 4);
++        INFO("vkd3d-proton - build: %015"PRIx64"+ (%s).\n", vkd3d_build >> 4, vkd3d_version);
+     else
+         INFO("vkd3d-proton - build: %015"PRIx64".\n", vkd3d_build);
+     if (vkd3d_metalsharp_trace_mask())
+-- 
+2.56.1
+
