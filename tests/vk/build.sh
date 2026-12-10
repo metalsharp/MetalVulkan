@@ -19,4 +19,8 @@ for shader in "$HERE"/*.comp "$HERE"/*.vert "$HERE"/*.geom "$HERE"/*.tesc "$HERE
     [ -e "$shader" ] || continue
     glslangValidator -V --target-env vulkan1.3 "$shader" -o "$OUT/$(basename "$shader" | tr . _).spv" >/dev/null
 done
+for shader in "$HERE"/*.spvasm; do
+    [ -e "$shader" ] || continue
+    spirv-as --target-env vulkan1.3 "$shader" -o "$OUT/$(basename "$shader" | tr . _).spv"
+done
 ls "$OUT"

@@ -1,0 +1,92 @@
+#version 450
+// VK_EXT_cooperative_matrix_maintenance1 on float matrices (tests/vk/coopmat_m1.c). M and N are 8x8, row-major.
+#extension GL_EXT_cooperative_matrix_maintenance1 : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+layout(local_size_x = 32) in;
+layout(set = 0, binding = 0) buffer In { float mn[]; };
+layout(set = 0, binding = 1) buffer Out { float o[]; };
+layout(set = 0, binding = 2) buffer Out16 { float16_t o16[]; };
+layout(set = 0, binding = 3) buffer Params { float scale; };
+
+#define ACC coopmat<float, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator>
+#define MAT_A coopmat<float, gl_ScopeSubgroup, 8, 8, gl_MatrixUseA>
+#define MAT_B coopmat<float, gl_ScopeSubgroup, 8, 8, gl_MatrixUseB>
+
+float maxOf(const in float x, const in float y) { return max(x, y); }
+float sumOf(const in float x, const in float y) { return x + y; }
+
+// Reads a buffer, so the function takes it.
+float weigh(const in uint row, const in uint col, const in float m, const in float n, const in float k)
+{
+    return m * k + float(row * 10u + col) + n * scale;
+}
+
+// Reduces in a function of its own, which needs no lane.
+ACC rowMax(ACC m)
+{
+    ACC r;
+    coopMatReduceEXT(r, m, gl_CooperativeMatrixReduceRowEXT, maxOf);
+    return r;
+}
+
+// Coordinates where some invocations are inactive, in a function that takes the lane.
+ACC positions(ACC m)
+{
+    ACC g = ACC(-1.0);
+    for (uint i = 0; i < g.length(); i++)
+    {
+        if (m[i] > 0.0)
+        {
+            uvec2 rc = coopMatGetCoordinateEXT(g, i);
+            g[i] = float(rc.x * 8u + rc.y);
+        }
+    }
+    return g;
+}
+
+void main()
+{
+    ACC m, n;
+    coopMatLoad(m, mn, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(n, mn, 64, 8, gl_CooperativeMatrixLayoutRowMajor);
+
+    coopMatStore(rowMax(m), o, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+
+    ACC q;
+    coopMatReduceEXT(q, m, gl_CooperativeMatrixReduceColumnEXT, sumOf);
+    coopMatStore(q, o, 64, 8, gl_CooperativeMatrixLayoutRowMajor);
+
+    ACC s;
+    coopMatReduceEXT(s, m, gl_CooperativeMatrixReduceRowAndColumnEXT, sumOf);
+    coopMatStore(s, o, 128, 8, gl_CooperativeMatrixLayoutRowMajor);
+
+    ACC p;
+    coopMatPerElementEXT(p, m, weigh, n, 3.0);
+    coopMatStore(p, o, 192, 8, gl_CooperativeMatrixLayoutRowMajor);
+
+    // M * N, with M converted from an accumulator to A and N to B.
+    MAT_A a = MAT_A(m);
+    MAT_B b = MAT_B(n);
+    ACC d = coopMatMulAdd(a, b, ACC(0.0));
+    coopMatStore(d, o, 256, 8, gl_CooperativeMatrixLayoutRowMajor);
+
+    // N * transpose(M).
+    MAT_B mt;
+    coopMatTransposeEXT(mt, m);
+    d = coopMatMulAdd(MAT_A(n), mt, ACC(0.0));
+    coopMatStore(d, o, 320, 8, gl_CooperativeMatrixLayoutRowMajor);
+
+    // transpose(N) to float16_t.
+    coopmat<float16_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseA> nt;
+    coopMatTransposeEXT(nt, n);
+    coopMatStore(nt, o16, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+
+    // An A matrix back to an accumulator.
+    MAT_A la;
+    coopMatLoad(la, mn, 64, 8, gl_CooperativeMatrixLayoutColumnMajor);
+    coopMatStore(ACC(la), o, 384, 8, gl_CooperativeMatrixLayoutRowMajor);
+
+    coopMatStore(positions(m), o, 448, 8, gl_CooperativeMatrixLayoutRowMajor);
+}

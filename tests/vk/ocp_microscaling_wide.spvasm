@@ -1,0 +1,238 @@
+; ocp_microscaling.c: OpBitcastExtractEXT from 16-, 32- and 64-bit, signed and vector bases, which glslang doesn't
+; make (it takes 8-bit integers only). Words (binding 4) are random; Dec (binding 2) gets the values as floats:
+;   [i]          FP4 E2M1 from words[i] at bit i % 29
+;   [256 + i]    FP6 E2M3 from words[256 + i] at bit i % 27
+;   [512 + i]    FP6 E3M2 from the low 16 bits of words[512 + i] at bit i % 11
+;   [768 + i]    FP4 E2M1 from the 64 bits words[i] | words[256 + i] << 32 at bit (i * 7) % 61
+;   [1024 + 2i]  FP6 E2M3 vector from (words[i], words[256 + i]) at bit i % 27
+;   [1536 + i]   FP4 E2M1 from words[512 + i] as a signed integer at bit 28
+; and OpBitcast between floating-point types and vectors of OCP values:
+;   [1792 + 4i]  the four MXINT8 values a float with the bits of words[i] is
+;   [2816 + i]   that float again, from them
+;   [3072 + 2i]  the two E8M0 values a half with the low bits of words[256 + i] is
+;   [3584 + 4i]  the four FP4 E2M1 values a half with the low bits of words[512 + i] is
+; and Misc (binding 3) gets, at [i], the bits of the half from those again.
+               OpCapability Shader
+               OpCapability Int16
+               OpCapability Int64
+               OpCapability Float16
+               OpCapability Float6EXT
+               OpCapability Float4EXT
+               OpCapability Float8UnsignedE8M0EXT
+               OpCapability MXInt8EXT
+               OpCapability BitcastExtractEXT
+               OpExtension "SPV_EXT_ocp_microscaling_types"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gid %words %dec %misc
+               OpExecutionMode %main LocalSize 64 1 1
+               OpDecorate %gid BuiltIn GlobalInvocationId
+               OpDecorate %uint_rta ArrayStride 4
+               OpDecorate %float_rta ArrayStride 4
+               OpDecorate %Words Block
+               OpMemberDecorate %Words 0 Offset 0
+               OpMemberDecorate %Words 0 NonWritable
+               OpDecorate %Dec Block
+               OpMemberDecorate %Dec 0 Offset 0
+               OpDecorate %words DescriptorSet 0
+               OpDecorate %words Binding 4
+               OpDecorate %dec DescriptorSet 0
+               OpDecorate %dec Binding 2
+               OpDecorate %Misc Block
+               OpMemberDecorate %Misc 0 Offset 0
+               OpDecorate %misc DescriptorSet 0
+               OpDecorate %misc Binding 3
+       %void = OpTypeVoid
+     %fnvoid = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+        %int = OpTypeInt 32 1
+     %ushort = OpTypeInt 16 0
+      %ulong = OpTypeInt 64 0
+      %float = OpTypeFloat 32
+     %v2uint = OpTypeVector %uint 2
+     %v3uint = OpTypeVector %uint 3
+    %v2float = OpTypeVector %float 2
+    %v4float = OpTypeVector %float 4
+       %half = OpTypeFloat 16
+     %mxint8 = OpTypeFloat 8 MXInt8EXT
+   %v4mxint8 = OpTypeVector %mxint8 4
+    %fp8e8m0 = OpTypeFloat 8 Float8UnsignedE8M0EXT
+  %v2fp8e8m0 = OpTypeVector %fp8e8m0 2
+    %fp4e2m1 = OpTypeFloat 4 Float4E2M1EXT
+    %fp6e2m3 = OpTypeFloat 6 Float6E2M3EXT
+    %fp6e3m2 = OpTypeFloat 6 Float6E3M2EXT
+  %v2fp6e2m3 = OpTypeVector %fp6e2m3 2
+  %v4fp4e2m1 = OpTypeVector %fp4e2m1 4
+   %uint_rta = OpTypeRuntimeArray %uint
+  %float_rta = OpTypeRuntimeArray %float
+      %Words = OpTypeStruct %uint_rta
+        %Dec = OpTypeStruct %float_rta
+       %Misc = OpTypeStruct %uint_rta
+   %ptr_Misc = OpTypePointer StorageBuffer %Misc
+  %ptr_Words = OpTypePointer StorageBuffer %Words
+    %ptr_Dec = OpTypePointer StorageBuffer %Dec
+   %ptr_uint = OpTypePointer StorageBuffer %uint
+  %ptr_float = OpTypePointer StorageBuffer %float
+  %ptr_v3uint = OpTypePointer Input %v3uint
+      %int_0 = OpConstant %int 0
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+     %uint_4 = OpConstant %uint 4
+     %uint_7 = OpConstant %uint 7
+    %uint_11 = OpConstant %uint 11
+    %uint_27 = OpConstant %uint 27
+    %uint_28 = OpConstant %uint 28
+    %uint_29 = OpConstant %uint 29
+    %uint_61 = OpConstant %uint 61
+   %uint_256 = OpConstant %uint 256
+   %uint_512 = OpConstant %uint 512
+   %uint_768 = OpConstant %uint 768
+  %uint_1024 = OpConstant %uint 1024
+  %uint_1025 = OpConstant %uint 1025
+  %uint_1536 = OpConstant %uint 1536
+  %uint_1792 = OpConstant %uint 1792
+  %uint_2816 = OpConstant %uint 2816
+  %uint_3072 = OpConstant %uint 3072
+  %uint_3584 = OpConstant %uint 3584
+   %ulong_32 = OpConstant %ulong 32
+        %gid = OpVariable %ptr_v3uint Input
+      %words = OpVariable %ptr_Words StorageBuffer
+        %dec = OpVariable %ptr_Dec StorageBuffer
+       %misc = OpVariable %ptr_Misc StorageBuffer
+       %main = OpFunction %void None %fnvoid
+      %entry = OpLabel
+       %gid3 = OpLoad %v3uint %gid
+          %i = OpCompositeExtract %uint %gid3 0
+      %i_256 = OpIAdd %uint %i %uint_256
+      %i_512 = OpIAdd %uint %i %uint_512
+       %p_w0 = OpAccessChain %ptr_uint %words %int_0 %i
+         %w0 = OpLoad %uint %p_w0
+       %p_w1 = OpAccessChain %ptr_uint %words %int_0 %i_256
+         %w1 = OpLoad %uint %p_w1
+       %p_w2 = OpAccessChain %ptr_uint %words %int_0 %i_512
+         %w2 = OpLoad %uint %p_w2
+
+               ; FP4 from a uint.
+     %off_a = OpUMod %uint %i %uint_29
+        %fa = OpBitcastExtractEXT %fp4e2m1 %w0 %off_a
+       %fa_ = OpFConvert %float %fa
+       %p_a = OpAccessChain %ptr_float %dec %int_0 %i
+               OpStore %p_a %fa_
+
+               ; FP6 E2M3 from a uint.
+     %off_b = OpUMod %uint %i %uint_27
+        %fb = OpBitcastExtractEXT %fp6e2m3 %w1 %off_b
+       %fb_ = OpFConvert %float %fb
+       %p_b = OpAccessChain %ptr_float %dec %int_0 %i_256
+               OpStore %p_b %fb_
+
+               ; FP6 E3M2 from a ushort.
+        %w2s = OpUConvert %ushort %w2
+     %off_c = OpUMod %uint %i %uint_11
+        %fc = OpBitcastExtractEXT %fp6e3m2 %w2s %off_c
+       %fc_ = OpFConvert %float %fc
+       %p_c = OpAccessChain %ptr_float %dec %int_0 %i_512
+               OpStore %p_c %fc_
+
+               ; FP4 from a ulong.
+       %lo64 = OpUConvert %ulong %w0
+       %hi64 = OpUConvert %ulong %w1
+      %hi64s = OpShiftLeftLogical %ulong %hi64 %ulong_32
+        %w64 = OpBitwiseOr %ulong %lo64 %hi64s
+       %i_7 = OpIMul %uint %i %uint_7
+     %off_d = OpUMod %uint %i_7 %uint_61
+        %fd = OpBitcastExtractEXT %fp4e2m1 %w64 %off_d
+       %fd_ = OpFConvert %float %fd
+      %i_768 = OpIAdd %uint %i %uint_768
+       %p_d = OpAccessChain %ptr_float %dec %int_0 %i_768
+               OpStore %p_d %fd_
+
+               ; FP6 E2M3 vector from a uint vector.
+       %wv = OpCompositeConstruct %v2uint %w0 %w1
+        %fe = OpBitcastExtractEXT %v2fp6e2m3 %wv %off_b
+       %fe_ = OpFConvert %v2float %fe
+      %fe_x = OpCompositeExtract %float %fe_ 0
+      %fe_y = OpCompositeExtract %float %fe_ 1
+     %i_2x2 = OpIMul %uint %i %uint_2
+     %e_idx = OpIAdd %uint %i_2x2 %uint_1024
+    %e_idx1 = OpIAdd %uint %i_2x2 %uint_1025
+      %p_ex = OpAccessChain %ptr_float %dec %int_0 %e_idx
+               OpStore %p_ex %fe_x
+      %p_ey = OpAccessChain %ptr_float %dec %int_0 %e_idx1
+               OpStore %p_ey %fe_y
+
+               ; FP4 from a signed int, from its top bits.
+       %w2i = OpBitcast %int %w2
+        %ff = OpBitcastExtractEXT %fp4e2m1 %w2i %uint_28
+       %ff_ = OpFConvert %float %ff
+     %i_1536 = OpIAdd %uint %i %uint_1536
+       %p_f = OpAccessChain %ptr_float %dec %int_0 %i_1536
+               OpStore %p_f %ff_
+
+               ; A float as four MXINT8 values, and back.
+         %wf = OpBitcast %float %w0
+         %m4 = OpBitcast %v4mxint8 %wf
+        %m4f = OpFConvert %v4float %m4
+        %i_4 = OpIMul %uint %i %uint_4
+      %g_idx = OpIAdd %uint %i_4 %uint_1792
+     %g_idx1 = OpIAdd %uint %g_idx %uint_1
+     %g_idx2 = OpIAdd %uint %g_idx %uint_2
+     %g_idx3 = OpIAdd %uint %g_idx %uint_3
+        %g_0 = OpCompositeExtract %float %m4f 0
+        %g_1 = OpCompositeExtract %float %m4f 1
+        %g_2 = OpCompositeExtract %float %m4f 2
+        %g_3 = OpCompositeExtract %float %m4f 3
+       %p_g0 = OpAccessChain %ptr_float %dec %int_0 %g_idx
+               OpStore %p_g0 %g_0
+       %p_g1 = OpAccessChain %ptr_float %dec %int_0 %g_idx1
+               OpStore %p_g1 %g_1
+       %p_g2 = OpAccessChain %ptr_float %dec %int_0 %g_idx2
+               OpStore %p_g2 %g_2
+       %p_g3 = OpAccessChain %ptr_float %dec %int_0 %g_idx3
+               OpStore %p_g3 %g_3
+       %back = OpBitcast %float %m4
+     %i_2816 = OpIAdd %uint %i %uint_2816
+     %p_back = OpAccessChain %ptr_float %dec %int_0 %i_2816
+               OpStore %p_back %back
+
+               ; A half as two E8M0 values.
+         %ws = OpUConvert %ushort %w1
+         %wh = OpBitcast %half %ws
+         %e2 = OpBitcast %v2fp8e8m0 %wh
+        %e2f = OpFConvert %v2float %e2
+        %e_0 = OpCompositeExtract %float %e2f 0
+        %e_1 = OpCompositeExtract %float %e2f 1
+      %h_idx = OpIAdd %uint %i_2x2 %uint_3072
+     %h_idx1 = OpIAdd %uint %h_idx %uint_1
+       %p_h0 = OpAccessChain %ptr_float %dec %int_0 %h_idx
+               OpStore %p_h0 %e_0
+       %p_h1 = OpAccessChain %ptr_float %dec %int_0 %h_idx1
+               OpStore %p_h1 %e_1
+
+               ; A half as four FP4 values, and back.
+        %w2h = OpBitcast %half %w2s
+        %n4 = OpBitcast %v4fp4e2m1 %w2h
+       %n4f = OpFConvert %v4float %n4
+      %n_idx = OpIAdd %uint %i_4 %uint_3584
+     %n_idx1 = OpIAdd %uint %n_idx %uint_1
+     %n_idx2 = OpIAdd %uint %n_idx %uint_2
+     %n_idx3 = OpIAdd %uint %n_idx %uint_3
+        %n_0 = OpCompositeExtract %float %n4f 0
+        %n_1 = OpCompositeExtract %float %n4f 1
+        %n_2 = OpCompositeExtract %float %n4f 2
+        %n_3 = OpCompositeExtract %float %n4f 3
+       %p_n0 = OpAccessChain %ptr_float %dec %int_0 %n_idx
+               OpStore %p_n0 %n_0
+       %p_n1 = OpAccessChain %ptr_float %dec %int_0 %n_idx1
+               OpStore %p_n1 %n_1
+       %p_n2 = OpAccessChain %ptr_float %dec %int_0 %n_idx2
+               OpStore %p_n2 %n_2
+       %p_n3 = OpAccessChain %ptr_float %dec %int_0 %n_idx3
+               OpStore %p_n3 %n_3
+      %hback = OpBitcast %half %n4
+     %hbacks = OpBitcast %ushort %hback
+     %hbacku = OpUConvert %uint %hbacks
+     %p_hbk = OpAccessChain %ptr_uint %misc %int_0 %i
+               OpStore %p_hbk %hbacku
+               OpReturn
+               OpFunctionEnd

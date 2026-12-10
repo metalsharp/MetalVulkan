@@ -1,0 +1,24 @@
+#version 450
+// float8.c: D = A * B + C, A E4M3 stored column-major, B E5M2 read through a uint buffer (Stride 2: 8 bytes a
+// row), C float, and D float stored column-major.
+#extension GL_EXT_float_e4m3 : require
+#extension GL_EXT_float_e5m2 : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+layout(local_size_x = 32) in;
+layout(std430, binding = 0) readonly buffer A { floate4m3_t a[]; };
+layout(std430, binding = 1) readonly buffer B { uint b[]; };
+layout(std430, binding = 2) readonly buffer C { float c[]; };
+layout(std430, binding = 3) writeonly buffer D { float d[]; };
+void main()
+{
+    coopmat<floate4m3_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseA> ma;
+    coopmat<floate5m2_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseB> mb;
+    coopmat<float, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator> mc;
+    coopMatLoad(ma, a, 0, 8, gl_CooperativeMatrixLayoutColumnMajor);
+    coopMatLoad(mb, b, 0, 2, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(mc, c, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+    mc = coopMatMulAdd(ma, mb, mc);
+    coopMatStore(mc, d, 0, 8, gl_CooperativeMatrixLayoutColumnMajor);
+}

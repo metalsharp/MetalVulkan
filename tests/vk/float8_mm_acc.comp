@@ -1,0 +1,22 @@
+#version 450
+// float8.c: D = A * B + C with an E4M3 accumulator: A and B E4M3, C a constant E4M3 matrix of 0.5, D E4M3.
+#extension GL_EXT_float_e4m3 : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+layout(local_size_x = 32) in;
+layout(std430, binding = 0) readonly buffer A { floate4m3_t a[]; };
+layout(std430, binding = 1) readonly buffer B { floate4m3_t b[]; };
+layout(std430, binding = 2) readonly buffer C { float c[]; };
+layout(std430, binding = 3) writeonly buffer D { floate4m3_t d[]; };
+void main()
+{
+    coopmat<floate4m3_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseA> ma;
+    coopmat<floate4m3_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseB> mb;
+    coopmat<floate4m3_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator> mc =
+        coopmat<floate4m3_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator>(floate4m3_t(0.5));
+    coopMatLoad(ma, a, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(mb, b, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+    mc = coopMatMulAdd(ma, mb, mc);
+    coopMatStore(mc, d, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+}

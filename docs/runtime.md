@@ -258,11 +258,58 @@ its memory then reaches the image when the memory is flushed, as for any optimal
 
 ### Cooperative matrices
 
-On Apple7 GPUs and later, with macOS 14 or later, MoltenVK offers `VK_KHR_cooperative_matrix` and
-`VK_KHR_shader_bfloat16` for native Vulkan programs (machine learning runtimes such as ncnn and llama.cpp's Vulkan
-backend). A cooperative matrix becomes a Metal `simdgroup_matrix`: 8x8x8, in subgroup scope, in compute shaders only.
-The types it reports are FP16 x FP16 + FP16, FP16 x FP16 + FP32, FP32 x FP32 + FP32, BF16 x BF16 + BF16 and
-BF16 x BF16 + FP32. Matrix sizes may be specialization constants. Direct3D games don't use them.
+On Apple7 GPUs and later, with macOS 14 or later, MoltenVK offers `VK_KHR_cooperative_matrix`,
+`VK_KHR_shader_bfloat16`, `VK_EXT_shader_float8`, `VK_EXT_cooperative_matrix_maintenance1` and
+`VK_EXT_shader_ocp_microscaling_types` for native Vulkan programs (machine learning runtimes such as ncnn and llama.cpp's Vulkan backend, and upscalers). A cooperative matrix
+becomes a Metal `simdgroup_matrix`: 8x8x8, in subgroup scope, in compute shaders only. The types it reports are FP16 x FP16 + FP16, FP16 x FP16 + FP32, FP32 x FP32 + FP32,
+BF16 x BF16 + BF16 and BF16 x BF16 + FP32, and for FP8 (E4M3 and E5M2) any pair of FP8 types + FP16 or FP32, and
+E4M3 x E4M3 + E4M3 and E5M2 x E5M2 + E5M2. Matrix sizes may be specialization constants. Direct3D games don't use them.
+
+Metal has no 8-bit floating-point type, so an FP8 value is its bits, and shaders convert to and from FP8 in software,
+rounding to nearest even (and saturating where the conversion is decorated to). An FP8 matrix holds its values as
+halfs, which represent every E4M3 and E5M2 value exactly: it multiplies at FP16 speed, not faster, and an FP8
+accumulator adds in FP32, then rounds.
+
+`VK_EXT_cooperative_matrix_maintenance1` has all five of its features. Metal's SIMD-group matrices have no
+reductions, transposes or per-component operations, so shaders move each invocation's two components between the
+invocations of the SIMD-group: a row reduction takes 2 shuffles, a column reduction 6, a whole-matrix reduction 5,
+and a transpose 4. Converting between uses without a transpose costs nothing. 2x2 reductions, which make 4x4 matrices,
+are not supported, since the matrices are 8x8 only. `vkGetPhysicalDeviceCooperativeMatrixProperties2EXT` reports
+the same types for subgroup scope at the SIMD-group width (32) or a varying subgroup size, and none for saturating
+accumulation, which applies only to integer types.
+
+`VK_EXT_shader_ocp_microscaling_types` has all four of its features: FP4 (E2M1), FP6 (E2M3 and E3M2), E8M0 and
+MXINT8, the element and scale types of OCP microscaling formats such as MXFP4. Shaders only move these values and
+convert them to wider types, so like FP8 values they are their bits (FP4 and FP6 in the low bits of a byte), and
+conversions decode them to FP32 in software, exactly, then round to FP16, BF16 or FP8 where they convert to those
+(every E8M0 value is an FP32, the smallest a denormal, and kept). Unpacking FP4 and FP6 values from integers
+(`OpBitcastExtractEXT`, and bitcasts between their vectors and integers) is shifts and masks. The extension adds no
+cooperative matrix types.
+
+### Maintenance extensions
+
+MoltenVK has `VK_KHR_maintenance1` through `VK_KHR_maintenance12`. `VK_KHR_maintenance11` needs an Apple GPU.
+What 10 to 12 do here:
+
+- **Depth/stencil resolves.** `vkCmdResolveImage2` resolves depth and stencil images with the modes
+  `VkResolveImageModeInfoKHR` names: depth with sample zero, min or max, and stencil with sample zero. It can resolve
+  one aspect and leave the other as it was. A region that isn't the whole level resolves into a scratch image first,
+  then copies to the destination. Copying one aspect of a depth/stencil image now goes through a buffer, which
+  keeps the other aspect; a texture-to-texture copy would copy both.
+- **sRGB vertex attributes.** These decode from nonlinear to linear in the vertex shader. Metal fetches them as
+  UNORM. Before, MoltenVK passed the stored values through as they were.
+- **Properties.**
+  - `resolveSrgbFormatAppliesTransferFunction` is true: Metal averages sRGB samples in linear space. It can't be
+    switched off, so `resolveSrgbFormatSupportsTransferFunctionControl` is false.
+  - `rgba4OpaqueBlackSwizzled` is false. Metal's opaque black border colour for `ABGR4Unorm`, which the 4-bit RGBA
+    formats use, swaps red and alpha.
+  - `maxInputAttachmentIndex` is `maxPerStageDescriptorInputAttachments`.
+- **Single-layer aliasing.** With `VK_IMAGE_CREATE_ALIAS_SINGLE_LAYER_DESCRIPTOR_BIT_KHR`, a 2D view can be used as a
+  2D array in a shader, and a one-layer 2D array view as 2D. Apple GPUs take either type of texture as the other,
+  which is why `VK_KHR_maintenance11` needs one.
+- **Queues.** Every queue family copies depth and stencil, and reports an image transfer granularity of (1,1,1).
+  `pQueuePriorities` may be NULL.
+- **`vkCmdEndRendering2KHR`** is supported.
 
 ## CPU paths on Apple Silicon
 

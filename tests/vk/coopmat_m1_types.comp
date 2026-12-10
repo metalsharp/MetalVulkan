@@ -1,0 +1,70 @@
+#version 450
+// VK_EXT_cooperative_matrix_maintenance1 on float16_t, bfloat16_t and E4M3 matrices (tests/vk/coopmat_m1.c).
+// M is 8x8, row-major, in each type.
+#extension GL_EXT_cooperative_matrix_maintenance1 : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_float_e4m3 : require
+layout(local_size_x = 32) in;
+layout(set = 0, binding = 0) buffer H { float16_t h[]; };
+layout(set = 0, binding = 1) buffer BF { bfloat16_t bf[]; };
+layout(set = 0, binding = 2) buffer E { floate4m3_t e[]; };
+layout(set = 0, binding = 3) buffer Out { float o[]; };
+
+#define H_ACC coopmat<float16_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator>
+#define BF_ACC coopmat<bfloat16_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator>
+#define E_ACC coopmat<floate4m3_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator>
+
+float16_t sumHalf(const in float16_t x, const in float16_t y) { return x + y; }
+bfloat16_t maxBfloat(const in bfloat16_t x, const in bfloat16_t y) { return bfloat16_t(max(float(x), float(y))); }
+floate4m3_t maxE4M3(const in floate4m3_t x, const in floate4m3_t y) { return float(x) > float(y) ? x : y; }
+bfloat16_t negateBfloat(const in uint row, const in uint col, const in bfloat16_t x) { return bfloat16_t(-float(x)); }
+floate4m3_t timesRow(const in uint row, const in uint col, const in floate4m3_t x) { return floate4m3_t(float(x) * float(row)); }
+
+void main()
+{
+    H_ACC mh;
+    coopMatLoad(mh, h, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+    H_ACC rh;
+    coopMatReduceEXT(rh, mh, gl_CooperativeMatrixReduceRowEXT, sumHalf);
+    coopMatStore(rh, h, 64, 8, gl_CooperativeMatrixLayoutRowMajor);
+
+    BF_ACC mb;
+    coopMatLoad(mb, bf, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+    BF_ACC cb;
+    coopMatReduceEXT(cb, mb, gl_CooperativeMatrixReduceColumnEXT, maxBfloat);
+    coopMatStore(cb, bf, 64, 8, gl_CooperativeMatrixLayoutRowMajor);
+    coopmat<bfloat16_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseB> tb;
+    coopMatTransposeEXT(tb, mb);
+    coopMatStore(tb, bf, 128, 8, gl_CooperativeMatrixLayoutRowMajor);
+    BF_ACC nb;
+    coopMatPerElementEXT(nb, mb, negateBfloat);
+    coopMatStore(nb, bf, 192, 8, gl_CooperativeMatrixLayoutRowMajor);
+
+    E_ACC me;
+    coopMatLoad(me, e, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+    E_ACC ae;
+    coopMatReduceEXT(ae, me, gl_CooperativeMatrixReduceRowAndColumnEXT, maxE4M3);
+    coopMatStore(ae, e, 64, 8, gl_CooperativeMatrixLayoutRowMajor);
+    coopmat<floate4m3_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseA> te;
+    coopMatTransposeEXT(te, me);
+    coopMatStore(te, e, 128, 8, gl_CooperativeMatrixLayoutRowMajor);
+    E_ACC pe;
+    coopMatPerElementEXT(pe, me, timesRow);
+    coopMatStore(pe, e, 192, 8, gl_CooperativeMatrixLayoutRowMajor);
+
+    // E4M3 transposed and converted to float: transpose(M) * 2 accumulated with a float A of 2s on the diagonal.
+    coopmat<float, gl_ScopeSubgroup, 8, 8, gl_MatrixUseB> tf;
+    coopMatTransposeEXT(tf, me);
+    coopmat<float, gl_ScopeSubgroup, 8, 8, gl_MatrixUseA> twice;
+    for (uint i = 0; i < twice.length(); i++)
+    {
+        uvec2 rc = coopMatGetCoordinateEXT(twice, i);
+        twice[i] = rc.x == rc.y ? 2.0 : 0.0;
+    }
+    coopmat<float, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator> d =
+        coopMatMulAdd(twice, tf, coopmat<float, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator>(0.0));
+    coopMatStore(d, o, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+}

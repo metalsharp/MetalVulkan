@@ -1,0 +1,19 @@
+#version 450
+/* VK_IMAGE_CREATE_ALIAS_SINGLE_LAYER_DESCRIPTOR_BIT_KHR: a 2D view read and written as arrayed, and a one-layer
+ * 2D array view read and written as not arrayed. */
+layout(local_size_x = 4) in;
+layout(binding = 0) uniform sampler2DArray view2d_as_array;
+layout(binding = 1) uniform sampler2D array_as_2d;
+layout(binding = 2, rgba32f) uniform image2DArray store_view2d_as_array;
+layout(binding = 3, rgba32f) uniform image2D store_array_as_2d;
+layout(binding = 4) buffer Out { vec4 o[]; };
+void main()
+{
+    uint i = gl_LocalInvocationID.x;
+    o[i] = texelFetch(view2d_as_array, ivec3(i, 0, 0), 0);
+    o[4 + i] = textureLod(array_as_2d, vec2((float(i) + 0.5) / 4.0, 0.5), 0.0);
+    o[8 + i] = imageLoad(store_view2d_as_array, ivec3(i, 0, 0));
+    o[12 + i] = imageLoad(store_array_as_2d, ivec2(i, 0));
+    imageStore(store_view2d_as_array, ivec3(i, 0, 0), vec4(float(i) * 0.25, 0.5, 0.75, 1.0));
+    imageStore(store_array_as_2d, ivec2(i, 0), vec4(1.0, float(i) * 0.125, 0.0, 0.5));
+}

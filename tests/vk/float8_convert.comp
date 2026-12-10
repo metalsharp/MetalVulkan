@@ -1,0 +1,51 @@
+#version 450
+// float8.c: conversions to and from FP8 (VK_EXT_shader_float8), checked against a reference on the CPU.
+#extension GL_EXT_float_e4m3 : require
+#extension GL_EXT_float_e5m2 : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer X { float x[]; };          // the values converted to FP8
+layout(std430, binding = 1) writeonly buffer Enc { uint8_t enc[]; };   // per value: E4M3, E4M3 saturated, E5M2, E5M2 saturated
+layout(std430, binding = 2) writeonly buffer Dec { float dec[]; };     // each E4M3 code's value, then each E5M2 code's
+layout(std430, binding = 3) writeonly buffer Misc { uint8_t misc[]; };
+layout(std430, binding = 4) writeonly buffer Ints { int ints[]; };
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    uint n = gl_NumWorkGroups.x * gl_WorkGroupSize.x;
+    float v = x[i];
+    floate4m3_t sa;
+    floate5m2_t sb;
+    saturatedConvertEXT(sa, v);
+    saturatedConvertEXT(sb, v);
+    enc[4 * i + 0] = floate4m3BitsToUintEXT(floate4m3_t(v));
+    enc[4 * i + 1] = floate4m3BitsToUintEXT(sa);
+    enc[4 * i + 2] = floate5m2BitsToUintEXT(floate5m2_t(v));
+    enc[4 * i + 3] = floate5m2BitsToUintEXT(sb);
+    misc[1024 + i] = floate4m3BitsToUintEXT(floate4m3_t(float16_t(v)));
+    fe5m2vec4 vv = fe5m2vec4(vec4(v) * vec4(1.0, 2.0, 0.5, -1.0));
+    misc[1024 + n + i] = floate5m2BitsToUintEXT(vv[i & 3u]);
+    if (i < 256u)
+    {
+        floate4m3_t c4 = uintBitsToFloate4m3EXT(uint8_t(i));
+        floate5m2_t c5 = uintBitsToFloate5m2EXT(uint8_t(i));
+        dec[i] = float(c4);
+        dec[256 + i] = float(c5);
+        floate4m3_t s45;
+        saturatedConvertEXT(s45, float(c5));
+        misc[i] = floate5m2BitsToUintEXT(floate5m2_t(c4));
+        misc[256 + i] = floate4m3BitsToUintEXT(floate4m3_t(c5));
+        misc[512 + i] = floate4m3BitsToUintEXT(s45);
+        misc[768 + i] = floate4m3BitsToUintEXT(floate4m3_t(int(i) * 4 - 512));
+        ints[i] = int(c4);
+        ints[256 + i] = int(c5);
+    }
+    if (i < 4u)
+    {
+        // Indexed dynamically, so that glslang keeps the constants (it folds a bitcast of a constant to 0).
+        const floate4m3_t k4[4] = floate4m3_t[](floate4m3_t(0.375), floate4m3_t(-448.0), floate4m3_t(1.5), floate4m3_t(0.0));
+        const fe5m2vec2 k5[2] = fe5m2vec2[](fe5m2vec2(-3.5, 57344.0), fe5m2vec2(0.000091552734375, 1.0));
+        misc[1024 + 2 * n + i] = floate4m3BitsToUintEXT(k4[i]);
+        misc[1028 + 2 * n + i] = floate5m2BitsToUintEXT(k5[i >> 1u][i & 1u]);
+    }
+}

@@ -1,3 +1,7 @@
+93347947 MSL: decode sRGB vertex attributes; fetched normalized attributes pad after normalizing
+d4fe119d MSL: SPV_EXT_ocp_microscaling_types: FP4, FP6, E8M0 and MXINT8 values, conversions and bit field extracts
+f7df71ba MSL: SPV_EXT_cooperative_matrix_maintenance1: reductions, use conversions, transposes, per-element operations and coordinates
+e6258ce7 MSL: SPV_EXT_float8: E4M3 and E5M2 values, conversions and cooperative matrices
 8b85fa96 MSL: pass a parameter's sampler array by reference when its global is sized by the resource binding
 b1a2ab15 MSL: a geometry pipeline's vertex stage takes vertex buffers a draw gives by address, and reads gl_DrawID
 8c24a000 MSL: a bfloat16 specialization constant is a ushort function constant

@@ -1,0 +1,29 @@
+#version 450
+// float8.c: a float matrix converted to E4M3 (stored row-major), saturated to E4M3 (stored column-major), and
+// converted to E5M2, then each component doubled through float (component access), stored row-major.
+#extension GL_EXT_float_e4m3 : require
+#extension GL_EXT_float_e5m2 : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+layout(local_size_x = 32) in;
+layout(std430, binding = 0) readonly buffer A { float a[]; };
+layout(std430, binding = 1) readonly buffer B { float b[]; };
+layout(std430, binding = 2) readonly buffer C { float c[]; };
+layout(std430, binding = 3) writeonly buffer D { uint8_t d[]; };
+void main()
+{
+    coopmat<float, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator> mf;
+    coopMatLoad(mf, c, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+    coopmat<floate4m3_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator> m4 =
+        coopmat<floate4m3_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator>(mf);
+    coopmat<floate4m3_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator> s4;
+    saturatedConvertEXT(s4, mf);
+    coopmat<floate5m2_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator> m5 =
+        coopmat<floate5m2_t, gl_ScopeSubgroup, 8, 8, gl_MatrixUseAccumulator>(mf);
+    for (int i = 0; i < m5.length(); i++)
+        m5[i] = floate5m2_t(float(m5[i]) * 2.0);
+    coopMatStore(m4, d, 0, 8, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatStore(s4, d, 64, 8, gl_CooperativeMatrixLayoutColumnMajor);
+    coopMatStore(m5, d, 128, 8, gl_CooperativeMatrixLayoutRowMajor);
+}
