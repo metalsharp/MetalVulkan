@@ -330,6 +330,51 @@ into one runs the any-hit and intersection shaders. Executing it runs the closes
 also be recorded from a ray query or made as a miss. Motion blur variants are not supported, since MoltenVK has no
 motion blur.
 
+### Descriptor heaps
+
+`VK_EXT_descriptor_heap` replaces descriptor sets with two heaps in buffers, one for resources and one for
+samplers, that applications write descriptors into themselves. vkd3d-proton 3.2 uses it by default when a driver has
+it. It needs residency sets (macOS 15 or later) and tier 2 argument buffers: every resource stays resident through the
+device's residency set, since a heap can name any of them.
+
+- **Descriptors.** An image, sampler, texel buffer or acceleration structure descriptor is its Metal resource ID or
+  address: 8 bytes. A uniform or storage buffer descriptor is its address and size: 16 bytes. A Y'CbCr image takes
+  one descriptor per plane (`combinedImageSamplerDescriptorCount`). Image views, buffer views and samplers made for
+  descriptors are cached by their create info, and live as long as their image, buffer or device. Each distinct
+  sampler stays until the device is destroyed, and Metal allows about 2,000 of them.
+- **Shaders with descriptor sets.** A pipeline made with `VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT` maps each
+  set and binding to the heaps with `VkShaderDescriptorSetAndBindingMappingInfoEXT`. Every source except shader
+  record data is supported: a constant offset, an index in push data or behind an address in it, an array of
+  indices, data in the heap or push data, and buffer addresses. Embedded samplers become constexpr samplers. A
+  pipeline with a shader record source fails to create. Robust buffer access checks buffers against the sizes in their
+  descriptors; uniform data in the heap or push data, and buffers at addresses, aren't checked.
+- **Shaders that use the heaps.** `SPV_EXT_descriptor_heap` shaders (untyped pointers into `ResourceHeapEXT` and
+  `SamplerHeapEXT`, `OpBufferPointerEXT`, `OpConstantSizeOfEXT`, `ArrayStrideIdEXT` and `OffsetIdEXT`) read the heaps as
+  bytes. Storage images loaded from a heap are read-write, and 64-bit image atomics work on them.
+- **Push data.** `vkCmdPushDataEXT` writes up to 4 KB (`maxPushDataSize`, which is `maxPushConstantsSize`).
+- **Limits.** The resource heap holds up to 4 GB, the sampler heap 4096 samplers. No range is reserved. Null image
+  descriptors report a size of 0. Capture and replay is not supported.
+- **Not supported.** Ray tracing pipelines (which need `MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING=1`) can't use
+  descriptor heaps, and neither can shaders with acceleration structures or arrays of arrays of descriptors in the
+  heaps: creating such a pipeline fails.
+
+### Other shader extensions
+
+- **`VK_KHR_shader_untyped_pointers`.** Untyped pointers are byte pointers in Metal. Loads, stores, copies and atomics
+  through them read and write the bytes their types lay out, at the offsets the access chains compute.
+- **`VK_KHR_device_address_commands`.** Copies between memory and images, fills, updates, vertex and index buffer
+  binds, indirect draws and dispatches, and query result copies take device addresses. MoltenVK finds the buffer that
+  holds each range, and drops a command whose range no buffer holds. Like buffer device addresses, it needs macOS 13.
+- **`VK_KHR_pipeline_library_group_handles` and `VK_EXT_pipeline_library_group_handles`.** Ray tracing pipeline
+  libraries have shader group handles, which the pipelines linking them keep.
+- **`VK_EXT_shader_subgroup_partitioned`.** A partition's mask comes from a ballot loop that takes the invocations
+  equal to the first one left (floats that compare equal, or have the same bits, share one). Partitioned reductions
+  and scans have each invocation read the others in its partition. Metal's compiler can merge a floating-point
+  subgroup reduction in a branch with the same one outside it, which gives the CTS's float partitioned cases wrong
+  reference values: they fail, though the partitioned results are right.
+- **`VK_EXT_shader_split_barrier`.** The arrive does nothing and the wait is a whole Metal barrier, which every
+  invocation reaches after arriving.
+
 ## CPU paths on Apple Silicon
 
 The arm64 package's ARM64X builds have no SSE2, so VKD3D-Proton's and DXVK's SIMD paths run on NEON there: descriptor

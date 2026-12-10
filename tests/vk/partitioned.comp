@@ -1,0 +1,33 @@
+#version 450
+// VK_EXT_shader_subgroup_partitioned test: partitions by value (lane % 3, and only the even lanes), then reduces and
+// scans each partition, in integers and floats.
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_NV_shader_subgroup_partitioned : require
+layout(local_size_x = 32) in;
+layout(std430, binding = 0) buffer B { float fin[32]; uint iin[32]; float fout[32][6]; uint iout[32][6]; uvec4 ballots[32]; } buf;
+void main()
+{
+    uint id = gl_SubgroupInvocationID;
+    float f = buf.fin[id];
+    uint i = buf.iin[id];
+    uvec4 part = subgroupPartitionNV(float(id % 3u));
+    buf.ballots[id] = part;
+    buf.fout[id][0] = subgroupPartitionedMinNV(f, part);
+    buf.fout[id][1] = subgroupPartitionedAddNV(f, part);
+    buf.fout[id][2] = subgroupPartitionedInclusiveAddNV(f, part);
+    buf.fout[id][3] = subgroupPartitionedExclusiveMaxNV(f, part);
+    buf.iout[id][0] = subgroupPartitionedMinNV(i, part);
+    buf.iout[id][1] = subgroupPartitionedAddNV(i, part);
+    buf.iout[id][2] = subgroupPartitionedInclusiveAddNV(i, part);
+    buf.iout[id][3] = subgroupPartitionedExclusiveXorNV(i, part);
+    uvec4 all_lanes = subgroupBallot(true);
+    if ((id & 1u) == 0u)
+    {
+        // The ballot names the odd lanes too, which are inactive here.
+        buf.fout[id][4] = subgroupPartitionedMulNV(f, all_lanes);
+        buf.iout[id][4] = subgroupPartitionedMaxNV(i, all_lanes);
+    }
+    buf.fout[id][5] = 0.0;
+    buf.iout[id][5] = 0u;
+}
