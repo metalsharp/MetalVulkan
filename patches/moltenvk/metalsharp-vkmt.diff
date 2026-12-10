@@ -19044,7 +19044,7 @@ index 534a414f..7a1d606b 100644
  #pragma mark MVKDeviceObjectPool
  
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
-index 359f8a2b..4d59cb5b 100644
+index 359f8a2b..c6aa1edc 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
 @@ -18,9 +18,11 @@
@@ -20999,7 +20999,7 @@ index 359f8a2b..4d59cb5b 100644
  	}
  	return mvkBuff;
  }
-@@ -4640,20 +5859,681 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4640,20 +5859,692 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	mvkRemoveFirstOccurance(_resources, mvkBuff);
  	if (mvkIsAnyFlagEnabled(mvkBuff->getUsage(), VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT)) {
  		mvkRemoveFirstOccurance(_gpuAddressableBuffers, mvkBuff);
@@ -21494,7 +21494,9 @@ index 359f8a2b..4d59cb5b 100644
 +}
 +
 +SPIRV_CROSS_NAMESPACE::MSLConstexprSampler MVKDevice::getDescriptorHeapEmbeddedSampler(const VkSamplerCreateInfo* pCreateInfo) {
-+	return getDescriptorHeapSampler(pCreateInfo)->getEmbeddedConstexprSampler(pCreateInfo);
++	// Embedded samplers are compiled into the shader: no sampler object, so none of Metal's sampler states, and
++	// nothing that could hold on to the Y'CbCr conversion in the chain after the app destroys it.
++	return MVKSampler::makeConstExprSampler(pCreateInfo);
 +}
 +
 +/** Writes the descriptor's bytes, and nothing past them. */
@@ -21548,7 +21550,16 @@ index 359f8a2b..4d59cb5b 100644
 +				if (texel && texel->addressRange.address) {
 +					VkDeviceSize offset = 0;
 +					MVKBuffer* buffer = getBufferAtAddress(texel->addressRange.address, offset, texel->addressRange.size);
-+					MVKBufferView* view = buffer ? buffer->getDescriptorHeapView(texel->format, offset, texel->addressRange.size) : nullptr;
++					// The view is made from the memory, so it outlives this buffer while other buffers alias it.
++					// Sparse buffers have no one memory, so theirs is made from the buffer.
++					MVKDeviceMemory* memory = buffer ? buffer->getDeviceMemory() : nullptr;
++					MVKBufferView* view = nullptr;
++					if (memory) {
++						view = memory->getDescriptorHeapTexelView(texel->format, buffer->getDeviceMemoryOffset() + offset,
++																  texel->addressRange.size);
++					} else if (buffer) {
++						view = buffer->getDescriptorHeapView(texel->format, offset, texel->addressRange.size);
++					}
 +					words[0] = view ? view->getGPUResourceID() : 0;
 +				}
 +				break;
@@ -21688,7 +21699,7 @@ index 359f8a2b..4d59cb5b 100644
  	lock_guard<mutex> lock(_rezLock);
  	for (auto& mb : mvkImg->_memoryBindings) {
  		_resources.push_back(mb);
-@@ -4696,6 +6576,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4696,6 +6587,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  								   MVKCommandUse cmdUse) {
  	if (!mvkIsAnyFlagEnabled(barrier.dstStageMask, VK_PIPELINE_STAGE_HOST_BIT) ||
  		!mvkIsAnyFlagEnabled(barrier.dstAccessMask, VK_ACCESS_HOST_READ_BIT) ) { return; }
@@ -21697,7 +21708,7 @@ index 359f8a2b..4d59cb5b 100644
  	lock_guard<mutex> lock(_rezLock);
  	for (auto& rez : _resources) {
  		rez->applyMemoryBarrier(barrier, cmdEncoder, cmdUse);
-@@ -4841,6 +6723,7 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4841,6 +6734,7 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		}
  		if (mvkBlitEnc.mtlBlitEncoder) { [mvkBlitEnc.mtlBlitEncoder endEncoding]; }
  		if (mvkBlitEnc.mtlCmdBuffer) {
@@ -21705,7 +21716,7 @@ index 359f8a2b..4d59cb5b 100644
  			[mvkBlitEnc.mtlCmdBuffer commit];
  			[mvkBlitEnc.mtlCmdBuffer waitUntilCompleted];
  		}
-@@ -4869,14 +6752,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4869,14 +6763,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	if ( !viewMask ) { return 0; }
  	assert(passIdx < getMultiviewMetalPassCount(viewMask));
  	uint32_t mask = viewMask;
@@ -21724,7 +21735,7 @@ index 359f8a2b..4d59cb5b 100644
  	} else {
  		for (uint32_t i = 0; i <= passIdx; ++i) {
  			mask = mvkGetNextViewMaskGroup(mask, &startView, nullptr);
-@@ -4906,6 +6786,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4906,6 +6797,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	return ((_physicalDevice->_metalFeatures.maxPerStageBufferCount - 1) - binding);
  }
  
@@ -21733,7 +21744,7 @@ index 359f8a2b..4d59cb5b 100644
  VkDeviceSize MVKDevice::getVkFormatTexelBufferAlignment(VkFormat format, MVKBaseObject* mvkObj) {
  	VkDeviceSize deviceAlignment = 0;
  	id<MTLDevice> mtlDev = _physicalDevice->_mtlDevice;
-@@ -4917,11 +6799,58 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4917,11 +6810,58 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		// typically have stricter alignment requirements due to it being a 2-component format.
  		mtlPixFmt = mvkPixFmts->getChromaSubsamplingPlaneMTLPixelFormat(format, 1);
  	}
@@ -21793,7 +21804,7 @@ index 359f8a2b..4d59cb5b 100644
  MVKVisibilityBuffer MVKDevice::getVisibilityBuffer() {
  	std::lock_guard<std::mutex> guard(_vizLock);
  	if (_visibilityBuffers.empty())
-@@ -4967,6 +6896,293 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4967,6 +6907,293 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	return _dummyBlitMTLBuffer;
  }
  
@@ -22087,7 +22098,7 @@ index 359f8a2b..4d59cb5b 100644
  MTLCompileOptions* MVKDevice::getMTLCompileOptions(uint32_t fpFastMathFlags,
  												   bool preserveInvariance) {
  	MTLCompileOptions* mtlCompOpt = [MTLCompileOptions new];
-@@ -4988,15 +7204,19 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4988,15 +7215,19 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	// TODO: Some MSL functions have different behavour than Vulkan and could probably been overwritten
  	// during shader compilation. For example, MSL fract() doesn't handle Inf->NaN like Vulkan.
  	if ([mtlCompOpt respondsToSelector: @selector(mathMode)]) {
@@ -22116,7 +22127,7 @@ index 359f8a2b..4d59cb5b 100644
  		}
  		mtlCompOpt.mathMode = mtlMathMode;
  		mtlCompOpt.mathFloatingPointFunctions = mtlFPFuncs;
-@@ -5006,24 +7226,63 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5006,24 +7237,63 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		mtlCompOpt.fastMathEnabled = mvkAreAllFlagsEnabled(fpFastMathFlags, mvk::kSPIRVFPFastMathModesSupported);
  	}
  
@@ -22191,7 +22202,7 @@ index 359f8a2b..4d59cb5b 100644
  }
  
  void MVKDevice::startAutoGPUCapture(MVKConfigAutoGPUCaptureScope autoGPUCaptureScope, id mtlCaptureObject) {
-@@ -5252,10 +7511,697 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5252,10 +7522,697 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		}
  	}
  
@@ -22889,7 +22900,7 @@ index 359f8a2b..4d59cb5b 100644
  // Perf stats that last the duration of the app process.
  static MVKPerformanceStatistics _processPerformanceStats = {};
  
-@@ -5267,7 +8213,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5267,7 +8224,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  void MVKDevice::initConfiguration() {
  	bool needsLiveTrackingForCopy = _physicalDevice->_isUsingMetalArgumentBuffers && _physicalDevice->_metalFeatures.needsArgumentBufferEncoders;
  	bool needsLiveTrackingForEncode = !hasResidencySet() && (getMVKConfig().liveCheckAllResources || _enabledDescriptorIndexingFeatures.descriptorBindingPartiallyBound);
@@ -22902,7 +22913,7 @@ index 359f8a2b..4d59cb5b 100644
  }
  
  void MVKDevice::initPhysicalDevice(MVKPhysicalDevice* physicalDevice, const VkDeviceCreateInfo* pCreateInfo) {
-@@ -5548,7 +8498,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5548,7 +8509,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		auto& queues = _queuesByQueueFamilyIndex[qfIdx];
  		uint32_t qCnt = min(pQFInfo->queueCount, qfProps.queueCount);
  		for (uint32_t qIdx = 0; qIdx < qCnt; qIdx++) {
@@ -22913,7 +22924,7 @@ index 359f8a2b..4d59cb5b 100644
  		}
  	}
  }
-@@ -5575,7 +8527,64 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5575,7 +8538,64 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	}
  }
  
@@ -22978,7 +22989,7 @@ index 359f8a2b..4d59cb5b 100644
  	if (_isPerformanceTracking) {
  		auto perfLogStyle = getMVKConfig().activityPerformanceLoggingStyle;
  		if (perfLogStyle == MVK_CONFIG_ACTIVITY_PERFORMANCE_LOGGING_STYLE_DEVICE_LIFETIME) {
-@@ -5591,16 +8600,40 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5591,16 +8611,40 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	for (auto& queues : _queuesByQueueFamilyIndex) {
  		mvkDestroyContainerContents(queues);
  	}
@@ -23088,10 +23099,20 @@ index 9342deb9..1cbfa01c 100644
  MVK_DEVICE_FEATURE_EXTN(ProvokingVertex,                  PROVOKING_VERTEX,                     EXT,   2)
  MVK_DEVICE_FEATURE_EXTN(ShaderAtomicFloat,                SHADER_ATOMIC_FLOAT,                  EXT,  12)
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDeviceMemory.h b/MoltenVK/MoltenVK/GPUObjects/MVKDeviceMemory.h
-index b349d6ea..eb4da9a9 100644
+index b349d6ea..3f9537b0 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKDeviceMemory.h
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKDeviceMemory.h
-@@ -25,6 +25,7 @@
+@@ -18,6 +18,9 @@
+ 
+ #pragma once
+ 
++#include <map>
++#include <tuple>
++
+ #include "MVKDevice.h"
+ #include "MVKSmallVector.h"
+ #include <mutex>
+@@ -25,6 +28,7 @@
  #import <Metal/Metal.h>
  
  class MVKImageMemoryBinding;
@@ -23099,7 +23120,7 @@ index b349d6ea..eb4da9a9 100644
  
  #pragma mark MVKDeviceMemory
  
-@@ -122,6 +123,11 @@ public:
+@@ -122,6 +126,11 @@ public:
  	/** Returns the Metal heap underlying this memory allocation. */
  	id<MTLHeap> getMTLHeap() { return _mtlHeap; }
  
@@ -23111,7 +23132,23 @@ index b349d6ea..eb4da9a9 100644
  	/** Returns the Metal storage mode used by this memory allocation. */
  	MTLStorageMode getMTLStorageMode() { return _mtlStorageMode; }
  
-@@ -145,6 +151,7 @@ public:
+@@ -134,6 +143,15 @@ public:
+ 	/** Returns the Metal texture underlying this memory allocation. */
+ 	id<MTLTexture> getMTLTexture() { return _mtlTexture; }
+ 
++	/**
++	 * Returns a texel buffer view of the given range of this memory, for a descriptor heap's texel buffer descriptor.
++	 * It's made from a buffer spanning the whole allocation, so it lasts as long as the memory, whichever buffers
++	 * bound to it are destroyed. Returns null if it can't be made.
++	 */
++	MVKBufferView* getDescriptorHeapTexelView(VkFormat format, VkDeviceSize memOffset, VkDeviceSize range);
++
++	void destroy() override;
++
+ #pragma mark Construction
+ 
+ 	/** Constructs an instance for the specified device. */
+@@ -145,6 +163,7 @@ public:
  
  protected:
  	friend class MVKBuffer;
@@ -23119,7 +23156,7 @@ index b349d6ea..eb4da9a9 100644
  	friend class MVKImage;
      friend class MVKImageMemoryBinding;
      friend class MVKImagePlane;
-@@ -161,9 +168,12 @@ protected:
+@@ -161,9 +180,15 @@ protected:
  	void freeHostMemory();
  	MVKResource* getDedicatedResource();
  	void initExternalMemory(MVKImage* dedicatedImage, bool wantsHeap);
@@ -23129,16 +23166,19 @@ index b349d6ea..eb4da9a9 100644
  	MVKSmallVector<MVKBuffer*, 4> _buffers;
  	MVKSmallVector<MVKImageMemoryBinding*, 4> _imageMemoryBindings;
 +	MVKSmallVector<MVKAccelerationStructureStorage*> _accelerationStructureStorages;
++	std::map<std::tuple<VkFormat, VkDeviceSize, VkDeviceSize>, MVKBufferView*> _descriptorHeapTexelViews;
++	MVKBuffer* _descriptorHeapTexelBuffer = nullptr;
++	std::mutex _descriptorHeapTexelLock;
  	std::mutex _rezLock;
      VkDeviceSize _allocationSize = 0;
  	MVKMappedMemoryRange _mappedRange;
-@@ -187,4 +197,3 @@ protected:
+@@ -187,4 +212,3 @@ protected:
  	bool _isHostMemImported = false;
  	VkExternalMemoryHandleTypeFlags _externalMemoryHandleType = 0u;
  };
 -
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDeviceMemory.mm b/MoltenVK/MoltenVK/GPUObjects/MVKDeviceMemory.mm
-index 00b182b8..81934068 100644
+index 00b182b8..96e28c70 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKDeviceMemory.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKDeviceMemory.mm
 @@ -17,6 +17,7 @@
@@ -23288,9 +23328,53 @@ index 00b182b8..81934068 100644
  		_buffers.push_back((MVKBuffer*)dedicatedBuffer);
  	}
  
-@@ -505,6 +574,10 @@
+@@ -504,7 +573,54 @@
+ 	}
  }
  
++MVKBufferView* MVKDeviceMemory::getDescriptorHeapTexelView(VkFormat format, VkDeviceSize memOffset, VkDeviceSize range) {
++	std::lock_guard<std::mutex> lock(_descriptorHeapTexelLock);
++	if ( !_descriptorHeapTexelBuffer ) {
++		VkBufferCreateInfo createInfo = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
++		createInfo.size = _allocationSize;
++		createInfo.usage = VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT;
++		createInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
++		MVKBuffer* buffer = _device->createBuffer(&createInfo, nullptr);
++		if (buffer->getConfigurationResult() != VK_SUCCESS || buffer->bindDeviceMemory(this, 0) != VK_SUCCESS) {
++			_device->destroyBuffer(buffer, nullptr);
++			return nullptr;
++		}
++		_descriptorHeapTexelBuffer = buffer;
++	}
++	auto& view = _descriptorHeapTexelViews[{ format, memOffset, range }];
++	if ( !view ) {
++		VkBufferViewCreateInfo createInfo = { VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO };
++		createInfo.buffer = (VkBuffer)_descriptorHeapTexelBuffer;
++		createInfo.format = format;
++		createInfo.offset = memOffset;
++		createInfo.range = range;
++		view = _device->createBufferView(&createInfo, nullptr);
++		if (view->getConfigurationResult() != VK_SUCCESS) {
++			view->destroy();
++			view = nullptr;
++		}
++	}
++	return view;
++}
++
++void MVKDeviceMemory::destroy() {
++	{
++		std::lock_guard<std::mutex> lock(_descriptorHeapTexelLock);
++		for (auto& entry : _descriptorHeapTexelViews) { if (entry.second) { entry.second->destroy(); } }
++		_descriptorHeapTexelViews.clear();
++		if (_descriptorHeapTexelBuffer) {
++			_device->destroyBuffer(_descriptorHeapTexelBuffer, nullptr);
++			_descriptorHeapTexelBuffer = nullptr;
++		}
++	}
++	MVKVulkanAPIDeviceObject::destroy();
++}
++
  MVKDeviceMemory::~MVKDeviceMemory() {
 +	// Keep GPU-addressable buffer bindings stable while the device enumerates them.
 +	unique_lock<mutex> deviceLock(_device->_rezLock, defer_lock);
@@ -23299,7 +23383,7 @@ index 00b182b8..81934068 100644
  	// Unbind any resources that are using me.
  	// Manually null the binding parameter to prevent them from trying to remove themselves from the array.
  	// This will leave texture buffer pointers dangling, but according to Vulkan, those are not supposed to be used again anyways.
-@@ -513,6 +586,9 @@
+@@ -513,6 +629,9 @@
  	for (auto& img : _imageMemoryBindings) { img->_deviceMemory = nullptr; }
  	os_unfair_lock_unlock(&s_device_memory_destruction_lock);
  
@@ -23309,7 +23393,7 @@ index 00b182b8..81934068 100644
  	if (_externalMemoryHandleType & VK_EXTERNAL_MEMORY_HANDLE_TYPE_MTLTEXTURE_BIT_EXT) {
  		[_mtlTexture release];
  		_mtlTexture = nil;
-@@ -526,6 +602,7 @@
+@@ -526,6 +645,7 @@
  		[buf release];
  	}
  
@@ -23318,7 +23402,7 @@ index 00b182b8..81934068 100644
  	_mtlHeap = nil;
  
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKImage.h b/MoltenVK/MoltenVK/GPUObjects/MVKImage.h
-index 45ddd3a4..b936ebd7 100644
+index 45ddd3a4..a4623c49 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKImage.h
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKImage.h
 @@ -152,6 +152,21 @@ protected:
@@ -23502,12 +23586,15 @@ index 45ddd3a4..b936ebd7 100644
  };
  
  
-@@ -730,9 +813,19 @@ public:
+@@ -730,9 +813,22 @@ public:
  	 */
  	bool getConstexprSampler(mvk::MSLResourceBinding& resourceBinding);
  
-+	/** Returns this sampler as a sampler hardcoded in MSL, for a sampler embedded in a descriptor heap mapping. */
-+	SPIRV_CROSS_NAMESPACE::MSLConstexprSampler getEmbeddedConstexprSampler(const VkSamplerCreateInfo* pCreateInfo);
++	/**
++	 * Returns the sampler described by the create info as a sampler hardcoded in MSL, with the Y'CbCr conversion in its
++	 * chain, if any. For samplers embedded in a descriptor heap mapping, which need no sampler object.
++	 */
++	static SPIRV_CROSS_NAMESPACE::MSLConstexprSampler makeConstExprSampler(const VkSamplerCreateInfo* pCreateInfo);
 +
  	/** Returns whether this sampler must be implemented as a hardcoded constant sampler in the shader MSL code. */
  	inline 	bool getRequiresConstExprSampler() { return _requiresConstExprSampler; }
@@ -23522,12 +23609,11 @@ index 45ddd3a4..b936ebd7 100644
  	/** Returns the Metal MTLSamplerAddressMode corresponding to the specified Vulkan VkSamplerAddressMode. */
  	MTLSamplerAddressMode getMTLSamplerAddressMode(VkSamplerAddressMode vkMode);
  
-@@ -745,11 +838,12 @@ public:
+@@ -745,11 +841,11 @@ public:
  protected:
  	void propagateDebugName() override {}
  	MTLSamplerDescriptor* newMTLSamplerDescriptor(const VkSamplerCreateInfo* pCreateInfo);
 -	void initConstExprSampler(const VkSamplerCreateInfo* pCreateInfo);
-+	SPIRV_CROSS_NAMESPACE::MSLConstexprSampler makeConstExprSampler(const VkSamplerCreateInfo* pCreateInfo) const;
  	void detachMemory();
  
  	id<MTLSamplerState> _mtlSamplerState;
@@ -23537,7 +23623,7 @@ index 45ddd3a4..b936ebd7 100644
  	bool _requiresConstExprSampler;
  };
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm b/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
-index 2b394922..fa6c2ec6 100644
+index 2b394922..9397c010 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
 @@ -55,8 +55,10 @@ static uint32_t mvkGetMTLTextureIOSurfaceID(id<MTLTexture> tex) {
@@ -24065,7 +24151,7 @@ index 2b394922..fa6c2ec6 100644
  
  	if (pCreateInfo->samples > VK_SAMPLE_COUNT_1_BIT) {
  		setConfigurationResult(reportError(VK_ERROR_FEATURE_NOT_PRESENT, "vkCreateImage() : If tiling is VK_IMAGE_TILING_LINEAR, samples must be VK_SAMPLE_COUNT_1_BIT."));
-@@ -1496,7 +1861,64 @@ static MTLRegion getMTLRegion(const ImgRgn& imgRgn) {
+@@ -1496,7 +1861,63 @@ static MTLRegion getMTLRegion(const ImgRgn& imgRgn) {
  	}
  }
  
@@ -24087,9 +24173,8 @@ index 2b394922..fa6c2ec6 100644
 +			case VK_STRUCTURE_TYPE_IMAGE_VIEW_MIN_LOD_CREATE_INFO_EXT:
 +				key.append((const char*)&((const VkImageViewMinLodCreateInfoEXT*)next)->minLod, sizeof(float));
 +				break;
-+			case VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO:
-+				key.append((const char*)&((const VkSamplerYcbcrConversionInfo*)next)->conversion, sizeof(VkSamplerYcbcrConversion));
-+				break;
++			// The conversion doesn't change the view (its planes come from the image), so it isn't part of the key:
++			// a destroyed conversion's handle may be reused for another.
 +			case VK_STRUCTURE_TYPE_IMAGE_VIEW_SLICED_CREATE_INFO_EXT:
 +				key.append((const char*)&((const VkImageViewSlicedCreateInfoEXT*)next)->sliceOffset, 2 * sizeof(uint32_t));
 +				break;
@@ -24130,7 +24215,7 @@ index 2b394922..fa6c2ec6 100644
  	mvkDestroyContainerContents(_memoryBindings);
  	mvkDestroyContainerContents(_planes);
      releaseIOSurface();
-@@ -1573,10 +1995,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1573,10 +1994,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  VkResult MVKPresentableSwapchainImage::acquireAndSignalWhenAvailable(MVKSemaphore* semaphore, MVKFence* fence) {
  
@@ -24143,7 +24228,7 @@ index 2b394922..fa6c2ec6 100644
  	lock_guard<mutex> lock(_availabilityLock);
  
  	// Upon acquisition, update acquisition ID immediately, to move it to the back of the chain,
-@@ -1599,6 +2019,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1599,6 +2018,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  			}
  			signal(signaler.semaphore, signaler.semaphoreSignalToken, mtlCmdBuff);
  			signal(signaler.fence);
@@ -24151,7 +24236,7 @@ index 2b394922..fa6c2ec6 100644
  			[mtlCmdBuff commit];
  		}
  
-@@ -1624,8 +2045,11 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1624,8 +2044,11 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  			uint32_t attemptCnt = _swapchain->getImageCount();	// Attempt a resonable number of times
  			for (uint32_t attemptIdx = 0; !_mtlDrawable && attemptIdx < attemptCnt; attemptIdx++) {
  				uint64_t startTime = getPerformanceTimestamp();
@@ -24163,7 +24248,7 @@ index 2b394922..fa6c2ec6 100644
  				hasInvalidFormat = _mtlDrawable && !_mtlDrawable.texture.pixelFormat;
  				if (hasInvalidFormat) { releaseMetalDrawable(); }
  			}
-@@ -1633,6 +2057,11 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1633,6 +2056,11 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  				setConfigurationResult(reportError(VK_ERROR_OUT_OF_DATE_KHR, "CAMetalDrawable with valid format could not be acquired after %d attempts.", attemptCnt));
  			} else if ( !_mtlDrawable ) {
  				setConfigurationResult(reportError(VK_ERROR_OUT_OF_POOL_MEMORY, "CAMetalDrawable could not be acquired after %d attempts.", attemptCnt));
@@ -24175,7 +24260,7 @@ index 2b394922..fa6c2ec6 100644
  			}
  		}
  	}
-@@ -1641,6 +2070,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1641,6 +2069,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  // If not headless, retrieve the MTLTexture directly from the CAMetalDrawable.
  id<MTLTexture> MVKPresentableSwapchainImage::getMTLTexture(uint8_t planeIndex) {
@@ -24183,7 +24268,7 @@ index 2b394922..fa6c2ec6 100644
  	return _mtlTextureHeadless ? _mtlTextureHeadless : getCAMetalDrawable().texture;
  }
  
-@@ -1648,15 +2078,28 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1648,15 +2077,28 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  // Pass MVKImagePresentInfo by value because it may not exist when the callback runs.
  VkResult MVKPresentableSwapchainImage::presentCAMetalDrawable(id<MTLCommandBuffer> mtlCmdBuff,
  															  MVKImagePresentInfo presentInfo) {
@@ -24212,7 +24297,7 @@ index 2b394922..fa6c2ec6 100644
  
  		addPresentedHandler(mtlDrwbl, presentInfo, signaler);
  
-@@ -1667,24 +2110,32 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1667,24 +2109,32 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		}
  		if (presentInfo.desiredPresentTime) {
  			[mtlDrwbl presentAtTime: (double)presentInfo.desiredPresentTime * 1.0e-9];
@@ -24248,7 +24333,7 @@ index 2b394922..fa6c2ec6 100644
  		[mtlDrwbl release];
  		release();
  		if (_swapchain) { _swapchain->notifyPresentComplete(presentInfo); }
-@@ -1706,7 +2157,10 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1706,7 +2156,10 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		// when an app uses a single semaphore or fence for more than one swapchain image.
  		// Because the semaphore or fence will be signaled by more than one image, it will
  		// get out of sync, and the final use of the image would not be signaled as a result.
@@ -24260,7 +24345,7 @@ index 2b394922..fa6c2ec6 100644
  	} else {
  		// If this image is not yet available, extract and signal the first semaphore and fence.
  		MVKSwapchainSignaler signaler;
-@@ -1723,8 +2177,16 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1723,8 +2176,16 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  													   MVKSwapchainSignaler signaler) {
  	beginPresentation(presentInfo);
  
@@ -24277,7 +24362,7 @@ index 2b394922..fa6c2ec6 100644
  		endPresentation(presentInfo, signaler, mtlDrwbl.presentedTime * 1.0e9);
  	}];
  #else
-@@ -1734,10 +2196,24 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1734,10 +2195,24 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  #endif
  }
  
@@ -24304,7 +24389,7 @@ index 2b394922..fa6c2ec6 100644
  	_beginPresentTime = mvkGetRuntimeNanoseconds();
  	_presentationStartTime = getPerformanceTimestamp();
  }
-@@ -1750,14 +2226,30 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1750,14 +2225,30 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  	// which should be reasonably accurate (sub-ms) to the presentation time. The presentation
  	// time will not be available if the presentation did not actually happen, such as when
  	// running headless, or on a test harness that is not attached to the windowing system.
@@ -24336,7 +24421,7 @@ index 2b394922..fa6c2ec6 100644
  	}
  
  	// Makes an image available for acquisition by the app.
-@@ -1769,6 +2261,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1769,6 +2260,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  // Releases the CAMetalDrawable underlying this image.
  void MVKPresentableSwapchainImage::releaseMetalDrawable() {
@@ -24345,7 +24430,7 @@ index 2b394922..fa6c2ec6 100644
      [_mtlDrawable release];
  	_mtlDrawable = nil;
  }
-@@ -1781,6 +2275,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1781,6 +2274,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  	if ( !_availability.isAvailable ) {
  		signalAndUntrack(_preSignaler);
@@ -24353,7 +24438,7 @@ index 2b394922..fa6c2ec6 100644
  		for (auto& sig : _availabilitySignalers) {
  			signalAndUntrack(sig);
  		}
-@@ -1811,6 +2306,21 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1811,6 +2305,21 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  			_mtlTextureHeadless = [[getMTLDevice() newTextureWithDescriptor: mtlTexDesc] retain];	// retained
  		}
@@ -24375,7 +24460,7 @@ index 2b394922..fa6c2ec6 100644
  	}
  }
  
-@@ -1819,6 +2329,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1819,6 +2328,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  	releaseMetalDrawable();
  	[_mtlTextureHeadless release];
  	_mtlTextureHeadless = nil;
@@ -24385,7 +24470,7 @@ index 2b394922..fa6c2ec6 100644
  	MVKSwapchainImage::destroy();
  }
  
-@@ -1903,6 +2416,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1903,6 +2415,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
              MVKAssert(baseMTLTexture, "Attempting to create an MTLTexture view from a nil base texture.");
              initializeMTLTexture(newMTLTextureFromBaseMTLTexture(baseMTLTexture)); // retained
@@ -24393,7 +24478,7 @@ index 2b394922..fa6c2ec6 100644
          }
          return _mtlTexture;
      } else {
-@@ -1911,6 +2425,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1911,6 +2424,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  }
  
  bool MVKImageViewPlane::matchesMTLTextureViewBase(id<MTLTexture> mtlTexture) {
@@ -24403,7 +24488,7 @@ index 2b394922..fa6c2ec6 100644
      id<MTLTexture> cachedBaseMTLTexture = mvkGetBaseMTLTexture(_mtlTexture);
      if (cachedBaseMTLTexture == mtlTexture) { return true; }
  
-@@ -1949,7 +2466,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1949,7 +2465,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
      return newMTLTextureFromBaseMTLTexture(_imageView->_image->getMTLTexture(_planeIndex));
  }
  
@@ -24412,7 +24497,7 @@ index 2b394922..fa6c2ec6 100644
      MVKAssert(baseMTLTexture, "Attempting to create an MTLTexture view from a nil base texture.");
      if ( !baseMTLTexture ) { return nil; }
  
-@@ -2025,7 +2542,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2025,7 +2541,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
      }
      [aliasTex release];
      return texView;
@@ -24421,7 +24506,7 @@ index 2b394922..fa6c2ec6 100644
  
  
  #pragma mark Construction
-@@ -2202,6 +2719,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2202,6 +2718,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		[tex release];
  		_mtlTexture = nil;
  	}
@@ -24430,7 +24515,7 @@ index 2b394922..fa6c2ec6 100644
  }
  
  MVKImageViewPlane::~MVKImageViewPlane() {
-@@ -2292,6 +2811,12 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2292,6 +2810,12 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  				if (mvkAreAllFlagsEnabled(_usage, newUsage)) { _usage = newUsage; }
  				break;
  			}
@@ -24443,7 +24528,7 @@ index 2b394922..fa6c2ec6 100644
              /* case VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO_KHR: {
                  const VkSamplerYcbcrConversionInfoKHR* sampConvInfo = (const VkSamplerYcbcrConversionInfoKHR*)next;
                  break;
-@@ -2327,6 +2852,29 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2327,6 +2851,29 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		_subresourceRange.layerCount = imgLayerCnt - _subresourceRange.baseArrayLayer;
  	}
  
@@ -24473,19 +24558,7 @@ index 2b394922..fa6c2ec6 100644
  	auto& mtlFeats = getMetalFeatures();
  	bool isAttachment = mvkIsAnyFlagEnabled(_usage, (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
  													 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-@@ -2472,6 +3020,11 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
- #pragma mark -
- #pragma mark MVKSampler
- 
-+SPIRV_CROSS_NAMESPACE::MSLConstexprSampler MVKSampler::getEmbeddedConstexprSampler(const VkSamplerCreateInfo* pCreateInfo) {
-+	// Built anew when this sampler doesn't keep one: pipelines can be created on several threads at once.
-+	return _requiresConstExprSampler ? _constExprSampler : makeConstExprSampler(pCreateInfo);
-+}
-+
- bool MVKSampler::getConstexprSampler(mvk::MSLResourceBinding& resourceBinding) {
- 	resourceBinding.requiresConstExprSampler = _requiresConstExprSampler;
- 	if (_requiresConstExprSampler) {
-@@ -2570,6 +3123,31 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
+@@ -2570,6 +3117,31 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
  
  	_requiresConstExprSampler = (pCreateInfo->compareEnable && !getMetalFeatures().depthSampleCompare) || _ycbcrConversion;
  
@@ -24517,7 +24590,7 @@ index 2b394922..fa6c2ec6 100644
  	@autoreleasepool {
  		auto mtlDev = getMTLDevice();
  		@synchronized (mtlDev) {
-@@ -2579,7 +3157,7 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
+@@ -2579,7 +3151,7 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
  
  	device->getLiveResources().add(_mtlSamplerState);
  
@@ -24526,7 +24599,7 @@ index 2b394922..fa6c2ec6 100644
  }
  
  static MSLSamplerMipFilter getSpvMipFilterFromVkMipMode(VkSamplerMipmapMode vkMipMode) {
-@@ -2638,27 +3216,28 @@ static MSLSamplerBorderColor getSpvBorderColorFromVkBorderColor(VkBorderColor vk
+@@ -2638,27 +3210,30 @@ static MSLSamplerBorderColor getSpvBorderColorFromVkBorderColor(VkBorderColor vk
  	}
  }
  
@@ -24548,7 +24621,10 @@ index 2b394922..fa6c2ec6 100644
 -	_constExprSampler.compare_enable = pCreateInfo->compareEnable;
 -	_constExprSampler.lod_clamp_enable = false;
 -	_constExprSampler.anisotropy_enable = pCreateInfo->anisotropyEnable;
-+SPIRV_CROSS_NAMESPACE::MSLConstexprSampler MVKSampler::makeConstExprSampler(const VkSamplerCreateInfo* pCreateInfo) const {
+-    if (_ycbcrConversion) {
+-        _ycbcrConversion->updateConstExprSampler(_constExprSampler);
+-    }
++SPIRV_CROSS_NAMESPACE::MSLConstexprSampler MVKSampler::makeConstExprSampler(const VkSamplerCreateInfo* pCreateInfo) {
 +	SPIRV_CROSS_NAMESPACE::MSLConstexprSampler sampler;
 +
 +	sampler.coord = pCreateInfo->unnormalizedCoordinates ? MSL_SAMPLER_COORD_PIXEL : MSL_SAMPLER_COORD_NORMALIZED;
@@ -24566,10 +24642,11 @@ index 2b394922..fa6c2ec6 100644
 +	sampler.compare_enable = pCreateInfo->compareEnable;
 +	sampler.lod_clamp_enable = false;
 +	sampler.anisotropy_enable = pCreateInfo->anisotropyEnable;
-     if (_ycbcrConversion) {
--        _ycbcrConversion->updateConstExprSampler(_constExprSampler);
-+        _ycbcrConversion->updateConstExprSampler(sampler);
-     }
++	// The conversion comes from the chain, not from a sampler object, which may outlive it.
++	auto* convInfo = mvkFindStructInChain<VkSamplerYcbcrConversionInfo>(pCreateInfo, VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO);
++	if (convInfo && convInfo->conversion) {
++		((MVKSamplerYcbcrConversion*)convInfo->conversion)->updateConstExprSampler(sampler);
++	}
 +	return sampler;
  }
  

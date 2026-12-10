@@ -1,6 +1,7 @@
 /* GPU test: VK_EXT_descriptor_heap. A compute shader reads buffers, images, samplers and a texel buffer whose
  * descriptors are in resource and sampler heaps, and uniform data and an address from push data, by each mapping
- * source but the shader record ones. */
+ * source but the shader record ones. The texel buffer's descriptor is written from a buffer that is destroyed before
+ * the dispatch, while another buffer bound to the same memory keeps its address valid. */
 #include "vkcommon.h"
 #include <math.h>
 
@@ -86,6 +87,12 @@ int main(int argc, char **argv)
     struct vkbuf in0 = vkctx_buffer(&c, 256, HEAP_USAGE);
     struct vkbuf in1 = vkctx_buffer(&c, 256, HEAP_USAGE);
     struct vkbuf texels = vkctx_buffer(&c, 256, HEAP_USAGE);
+    VkBuffer texelAlias;
+    {
+        VkBufferCreateInfo bci = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, 256, HEAP_USAGE, VK_SHARING_MODE_EXCLUSIVE, 0, NULL };
+        CHECK(vkCreateBuffer(c.device, &bci, NULL, &texelAlias));
+        CHECK(vkBindBufferMemory(c.device, texelAlias, texels.memory, 0));
+    }
     struct vkbuf indices = vkctx_buffer(&c, 256, HEAP_USAGE);
     memset(resources.map, 0, 4096);
     memset(samplers.map, 0, 4096);
@@ -122,6 +129,27 @@ int main(int argc, char **argv)
         { rh + 3 * img, img }, { rh + 5 * img, img }, { rh + 64, buf }, { rh + 64 + buf, buf }, { rh + 512, img },
     };
     CHECK(vkWriteResourceDescriptorsEXT(c.device, 5, res, resDst));
+    /* The texel descriptor stays valid: texelAlias, on the same memory, has its address. */
+    {
+        VkBufferDeviceAddressInfo ai = { VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, NULL, texelAlias };
+        EXPECT_EQ("alias address", vkGetBufferDeviceAddress(c.device, &ai), tbi.addressRange.address);
+    }
+    vkDestroyBuffer(c.device, texels.buffer, NULL);
+    texels.buffer = VK_NULL_HANDLE;
+    /* Texel descriptors for other data, in heap slots the shader doesn't read: a view freed with the buffer would
+     * give its resource ID to one of these. */
+    for (uint32_t d = 0; d < 8; d++)
+    {
+        struct vkbuf decoy = vkctx_buffer(&c, 256, HEAP_USAGE);
+        for (uint32_t i = 0; i < 64; i++)
+            ((float *)decoy.map)[i] = -1000.0f;
+        VkTexelBufferDescriptorInfoEXT dti = { VK_STRUCTURE_TYPE_TEXEL_BUFFER_DESCRIPTOR_INFO_EXT, NULL, VK_FORMAT_R32_SFLOAT,
+                                               { address_of(&c, &decoy), 256 } };
+        VkResourceDescriptorInfoEXT dres = { VK_STRUCTURE_TYPE_RESOURCE_DESCRIPTOR_INFO_EXT, NULL, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER,
+                                             { .pTexelBuffer = &dti } };
+        VkHostAddressRangeEXT ddst = { rh + 2048 + d * img, img };
+        CHECK(vkWriteResourceDescriptorsEXT(c.device, 1, &dres, &ddst));
+    }
 
     /* Samplers: nearest at sampler heap index 2 (tex), index 7 (tex2's). */
     VkSamplerCreateInfo sci = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };

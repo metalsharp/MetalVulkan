@@ -1,0 +1,67 @@
+; GPU test shader for heapchain.c: untyped access chains, made inside helper functions, to resources that the
+; pipeline's set/binding mappings put in the resource heap (a texel buffer, and element 1 of an array of three).
+               OpCapability Shader
+               OpCapability SampledBuffer
+               OpCapability UntypedPointersKHR
+               OpCapability DescriptorHeapEXT
+               OpExtension "SPV_KHR_untyped_pointers"
+               OpExtension "SPV_EXT_descriptor_heap"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %tb %tba %out
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %tb DescriptorSet 0
+               OpDecorate %tb Binding 0
+               OpDecorate %tba DescriptorSet 0
+               OpDecorate %tba Binding 1
+               OpDecorateId %arr3L ArrayStrideIdEXT %isz
+               OpDecorate %Out Block
+               OpMemberDecorate %Out 0 Offset 0
+               OpDecorate %out DescriptorSet 0
+               OpDecorate %out Binding 2
+       %void = OpTypeVoid
+     %fnvoid = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+        %img = OpTypeImage %uint Buffer 0 0 0 1 Unknown
+     %uint_0 = OpConstant %uint 0
+     %uint_1 = OpConstant %uint 1
+     %uint_3 = OpConstant %uint 3
+        %isz = OpConstantSizeOfEXT %uint %img
+       %arr3 = OpTypeArray %img %uint_3
+      %arr3L = OpTypeArray %img %uint_3
+     %ptr_uc = OpTypeUntypedPointerKHR UniformConstant
+   %ptr_img = OpTypePointer UniformConstant %img
+   %ptr_arr = OpTypePointer UniformConstant %arr3
+      %fnuint = OpTypeFunction %uint
+      %v4uint = OpTypeVector %uint 4
+      %v2uint = OpTypeVector %uint 2
+        %Out = OpTypeStruct %v2uint
+    %ptr_out = OpTypePointer StorageBuffer %Out
+   %ptr_ov2 = OpTypePointer StorageBuffer %v2uint
+         %tb = OpVariable %ptr_img UniformConstant
+        %tba = OpVariable %ptr_arr UniformConstant
+        %out = OpVariable %ptr_out StorageBuffer
+     %single = OpFunction %uint None %fnuint
+         %l1 = OpLabel
+         %c1 = OpUntypedAccessChainKHR %ptr_uc %img %tb
+         %i1 = OpLoad %img %c1
+         %f1 = OpImageFetch %v4uint %i1 %uint_0 ZeroExtend
+         %r1 = OpCompositeExtract %uint %f1 0
+               OpReturnValue %r1
+               OpFunctionEnd
+    %element = OpFunction %uint None %fnuint
+         %l2 = OpLabel
+         %c2 = OpUntypedAccessChainKHR %ptr_uc %arr3L %tba %uint_1
+         %i2 = OpLoad %img %c2
+         %f2 = OpImageFetch %v4uint %i2 %uint_0 ZeroExtend
+         %r2 = OpCompositeExtract %uint %f2 0
+               OpReturnValue %r2
+               OpFunctionEnd
+       %main = OpFunction %void None %fnvoid
+         %l3 = OpLabel
+         %a = OpFunctionCall %uint %single
+         %b = OpFunctionCall %uint %element
+         %v = OpCompositeConstruct %v2uint %a %b
+         %p = OpAccessChain %ptr_ov2 %out %uint_0
+               OpStore %p %v
+               OpReturn
+               OpFunctionEnd
