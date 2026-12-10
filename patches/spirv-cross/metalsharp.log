@@ -1,3 +1,4 @@
+4664029b MSL: SPV_KHR_untyped_pointers, SPV_EXT_descriptor_heap, partitioned subgroups and split barriers
 596910cf MSL: SPV_EXT_shader_invocation_reorder hit objects, and SPV_EXT_long_vector vectors as spvVec<T, N>
 93347947 MSL: decode sRGB vertex attributes; fetched normalized attributes pad after normalizing
 d4fe119d MSL: SPV_EXT_ocp_microscaling_types: FP4, FP6, E8M0 and MXINT8 values, conversions and bit field extracts
