@@ -1,0 +1,29 @@
+#version 460
+// VK_EXT_descriptor_heap in a ray tracing pipeline (see heaprt.c for the mappings and what each launch should give).
+#extension GL_EXT_ray_tracing : require
+#extension GL_EXT_ray_query : require
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;          // heap, index in the shader record
+layout(set = 0, binding = 1) uniform accelerationStructureEXT queried;       // address in push data
+layout(std430, set = 0, binding = 2) buffer Out { uint o[]; };               // address in the shader record
+layout(std140, set = 0, binding = 3) uniform Params { uint mul; uint add; }; // data in the shader record
+layout(std430, set = 0, binding = 4) readonly buffer In { uint v[]; };       // heap, index in push data
+layout(location = 0) rayPayloadEXT uint p;
+
+void main()
+{
+    uint id = gl_LaunchIDEXT.x;
+    vec3 origin = id == 0u ? vec3(-3.0, 0.0, 0.0) : id == 1u ? vec3(3.0, 0.0, 0.0) : vec3(20.0, 0.0, 0.0);
+    const vec3 dir = vec3(0.0, 0.0, 1.0);
+    p = 0u;
+    traceRayEXT(tlas, gl_RayFlagsOpaqueEXT, 0xffu, 0u, 1u, 0u, origin, 0.1, dir, 100.0, 0);
+
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, queried, gl_RayFlagsOpaqueEXT, 0xffu, origin, 0.1, dir, 100.0);
+    while (rayQueryProceedEXT(q)) {}
+    bool hit = rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT;
+
+    o[id * 4u + 0u] = p;
+    o[id * 4u + 1u] = hit ? uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)) : 99u;
+    o[id * 4u + 2u] = mul * v[id] + add;
+}

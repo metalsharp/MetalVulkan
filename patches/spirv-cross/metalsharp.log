@@ -1,3 +1,4 @@
+ac394a63 MSL: descriptor heaps with acceleration structures, ray tracing stages and shader records
 8f222cd1 MSL: untyped chains to mapped heap resources in helper functions; heap state reset per compile
 e89712f7 MSL: review fixes for descriptor heaps, untyped pointers and partitioned subgroups
 4664029b MSL: SPV_KHR_untyped_pointers, SPV_EXT_descriptor_heap, partitioned subgroups and split barriers

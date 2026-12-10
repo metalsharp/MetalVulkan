@@ -337,30 +337,33 @@ samplers, that applications write descriptors into themselves. vkd3d-proton 3.2 
 it. It needs residency sets (macOS 15 or later) and tier 2 argument buffers: every resource stays resident through the
 device's residency set, since a heap can name any of them.
 
-- **Descriptors.** An image, sampler, texel buffer or acceleration structure descriptor is its Metal resource ID or
-  address: 8 bytes. A uniform or storage buffer descriptor is its address and size: 16 bytes. A Y'CbCr image takes
+- **Descriptors.** An image, sampler or texel buffer descriptor is its Metal resource ID: 8 bytes. A uniform or storage
+  buffer descriptor is its address and size, and so is an acceleration structure's: 16 bytes. A Y'CbCr image takes
   one descriptor per plane (`combinedImageSamplerDescriptorCount`). Image views, texel buffer views and samplers
   made for descriptors are cached by their create info. An image view lives as long as its image. A texel buffer view
   is made from its memory, not the buffer whose address it was written from, so it stays valid while any buffer
   bound to that memory still has the address. Each distinct sampler written with `vkWriteSamplerDescriptorsEXT`
   stays until the device is destroyed, and Metal allows about 2,000 of them; embedded samplers don't count.
 - **Shaders with descriptor sets.** A pipeline made with `VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT` maps each
-  set and binding to the heaps with `VkShaderDescriptorSetAndBindingMappingInfoEXT`. Every source except shader
-  record data is supported: a constant offset, an index in push data or behind an address in it, an array of
-  indices, data in the heap or push data, and buffer addresses. Embedded samplers, Y'CbCr ones included, become
-  constexpr samplers compiled into the shader. Untyped access chains can point into a mapped resource from any
-  function: helper functions take its descriptor's address. A
-  pipeline with a shader record source fails to create. Robust buffer access checks buffers against the sizes in their
-  descriptors; uniform data in the heap or push data, and buffers at addresses, aren't checked.
+  set and binding to the heaps with `VkShaderDescriptorSetAndBindingMappingInfoEXT`. Every source is supported: a
+  constant offset, an index in push data, behind an address in it or in the shader record, an array of indices, data
+  in the heap, push data or the shader record, and buffer and acceleration structure addresses. Embedded samplers,
+  Y'CbCr ones included, become constexpr samplers compiled into the shader. Untyped access chains can point into a
+  mapped resource from any function: helper functions take its descriptor's address. Robust buffer access checks
+  buffers against the sizes in their descriptors; uniform data in the heap, push data or the shader record, and
+  buffers at addresses, aren't checked.
+- **Acceleration structures.** A shader finds the structure from its address through the table of acceleration
+  structure addresses, as it does for `OpConvertUToAccelerationStructureKHR`.
+- **Ray tracing pipelines** (which need `MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING=1`) take the bound heaps and the
+  push data from the dispatch of `vkCmdTraceRaysKHR`.
 - **Shaders that use the heaps.** `SPV_EXT_descriptor_heap` shaders (untyped pointers into `ResourceHeapEXT` and
   `SamplerHeapEXT`, `OpBufferPointerEXT`, `OpConstantSizeOfEXT`, `ArrayStrideIdEXT` and `OffsetIdEXT`) read the heaps as
   bytes. Storage images loaded from a heap are read-write, and 64-bit image atomics work on them.
 - **Push data.** `vkCmdPushDataEXT` writes up to 4 KB (`maxPushDataSize`, which is `maxPushConstantsSize`).
 - **Limits.** The resource heap holds up to 4 GB, the sampler heap 4096 samplers. No range is reserved. Null image
-  descriptors report a size of 0. Capture and replay is not supported.
-- **Not supported.** Ray tracing pipelines (which need `MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING=1`) can't use
-  descriptor heaps, and neither can shaders with acceleration structures or arrays of arrays of descriptors in the
-  heaps: creating such a pipeline fails.
+  descriptors report a size of 0. Capture and replay is not supported: Metal assigns resource IDs, and a
+  resource can't be made again with the one it had.
+- **Not supported.** Shaders with arrays of arrays of descriptors in the heaps: creating such a pipeline fails.
 
 ### Other shader extensions
 
