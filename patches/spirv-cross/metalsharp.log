@@ -1,3 +1,12 @@
+0633dc86 MSL: undefined long vectors
+cac251d6 MSL: geometry shaders that write no outputs
+46adcd2d MSL: unroll the loops over long vectors' components
+0e7e58cc MSL: SPV_NV_cooperative_vector
+a05b4eee MSL: clustered subgroup operations on 64-bit values
+da9c3705 MSL: subgroup operations on long vectors of bools, clustered ones on long vectors, 64-bit allEqual, per-lane shuffle deltas
+502713da MSL: test shaders for descriptor heaps, partitioned subgroups and split barriers
+b7d6558e MSL: fixes for regressions found by refreshing the reference shaders
+0be321fd MSL: floating-point subgroup reductions and scans keep their own active lanes
 ac394a63 MSL: descriptor heaps with acceleration structures, ray tracing stages and shader records
 8f222cd1 MSL: untyped chains to mapped heap resources in helper functions; heap state reset per compile
 e89712f7 MSL: review fixes for descriptor heaps, untyped pointers and partitioned subgroups
