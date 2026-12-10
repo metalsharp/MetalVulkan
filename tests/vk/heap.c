@@ -99,7 +99,7 @@ int main(int argc, char **argv)
     char *rh = resources.map, *sh = samplers.map;
     ((float *)(rh + 1024))[0] = 2.0f; /* the uniform buffer's data, in the resource heap */
 
-    /* Images: a 1x1 green-ish one for tex (resource heap index 3), a red one for img2 (index 5). */
+    /* Images: a 1x1 green-ish one for tex (resource heap index 3), a red one for tex2 (index 5). */
     struct vkimg green = vkctx_image(&c, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     struct vkimg red = vkctx_image(&c, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     VkImageViewCreateInfo gv = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, green.image, VK_IMAGE_VIEW_TYPE_2D,
@@ -123,7 +123,7 @@ int main(int argc, char **argv)
     };
     CHECK(vkWriteResourceDescriptorsEXT(c.device, 5, res, resDst));
 
-    /* Samplers: nearest at sampler heap index 2 (tex), index 7 (img2's). */
+    /* Samplers: nearest at sampler heap index 2 (tex), index 7 (tex2's). */
     VkSamplerCreateInfo sci = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
     sci.magFilter = sci.minFilter = VK_FILTER_NEAREST;
     sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -131,10 +131,10 @@ int main(int argc, char **argv)
     VkHostAddressRangeEXT smpDst[2] = { { sh + 2 * smp, smp }, { sh + 7 * smp, smp } };
     CHECK(vkWriteSamplerDescriptorsEXT(c.device, 2, scis, smpDst));
 
-    /* img2/smp2 take a combined index (image 5, sampler 7) from the indirect buffer, word 1. */
+    /* tex2 takes a combined index (image 5 in the low 20 bits, sampler 7 above) from the indirect buffer, word 1. */
     ((uint32_t *)indices.map)[1] = 5u | (7u << 20);
 
-    VkDescriptorSetAndBindingMappingEXT maps[7];
+    VkDescriptorSetAndBindingMappingEXT maps[6];
     maps[0] = mapping(0, VK_SPIRV_RESOURCE_TYPE_READ_WRITE_STORAGE_BUFFER_BIT_EXT, VK_DESCRIPTOR_MAPPING_SOURCE_PUSH_ADDRESS_EXT);
     maps[0].sourceData.pushAddressOffset = 0;
     maps[1] = mapping(1, VK_SPIRV_RESOURCE_TYPE_UNIFORM_BUFFER_BIT_EXT, VK_DESCRIPTOR_MAPPING_SOURCE_RESOURCE_HEAP_DATA_EXT);
@@ -151,17 +151,15 @@ int main(int argc, char **argv)
     maps[3].sourceData.constantOffset.heapArrayStride = buf;
     maps[4] = mapping(4, VK_SPIRV_RESOURCE_TYPE_SAMPLED_IMAGE_BIT_EXT, VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT);
     maps[4].sourceData.constantOffset.heapOffset = 512;
-    for (int i = 5; i < 7; i++)
-    {
-        maps[i] = mapping(i, i == 5 ? VK_SPIRV_RESOURCE_TYPE_SAMPLED_IMAGE_BIT_EXT : VK_SPIRV_RESOURCE_TYPE_SAMPLER_BIT_EXT,
-                          VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_INDIRECT_INDEX_EXT);
-        VkDescriptorMappingSourceIndirectIndexEXT *ii = &maps[i].sourceData.indirectIndex;
-        ii->pushOffset = 24;
-        ii->addressOffset = 4;
-        ii->heapIndexStride = i == 5 ? img : smp;
-        ii->useCombinedImageSamplerIndex = VK_TRUE;
-    }
-    VkShaderDescriptorSetAndBindingMappingInfoEXT mi = { VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT, NULL, 7, maps };
+    /* A combined index is split only for combined image samplers. */
+    maps[5] = mapping(5, VK_SPIRV_RESOURCE_TYPE_COMBINED_SAMPLED_IMAGE_BIT_EXT, VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_INDIRECT_INDEX_EXT);
+    VkDescriptorMappingSourceIndirectIndexEXT *ii = &maps[5].sourceData.indirectIndex;
+    ii->pushOffset = 24;
+    ii->addressOffset = 4;
+    ii->heapIndexStride = img;
+    ii->samplerHeapIndexStride = smp;
+    ii->useCombinedImageSamplerIndex = VK_TRUE;
+    VkShaderDescriptorSetAndBindingMappingInfoEXT mi = { VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT, NULL, 6, maps };
     VkPipelineCreateFlags2CreateInfo flags = { VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO, NULL, VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT };
     VkComputePipelineCreateInfo cpi = { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, &flags };
     cpi.stage = (VkPipelineShaderStageCreateInfo){ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, &mi, 0, VK_SHADER_STAGE_COMPUTE_BIT,

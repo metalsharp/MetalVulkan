@@ -3526,7 +3526,7 @@ index 9afc3ed8..9b3c4f02 100644
 +	uint32_t _maxSequenceCount = 0;
 +};
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm b/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm
-index d0452973..79403ae6 100644
+index d0452973..bbb2a6d7 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm
 +++ b/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm
 @@ -19,10 +19,7 @@
@@ -3540,13 +3540,14 @@ index d0452973..79403ae6 100644
  
  
  #pragma mark -
-@@ -42,9 +39,16 @@
+@@ -42,10 +39,18 @@
      MVKVertexMTLBufferBinding b;
      for (uint32_t bindIdx = 0; bindIdx < bindingCount; bindIdx++) {
          MVKBuffer* mvkBuffer = (MVKBuffer*)pBuffers[bindIdx];
 -        b.mtlBuffer = mvkBuffer->getMTLBuffer();
 -        b.offset = mvkBuffer->getMTLBufferOffset() + pOffsets[bindIdx];
 -		b.size = pSizes ? uint32_t(pSizes[bindIdx] == VK_WHOLE_SIZE ? mvkBuffer->getByteCount() - pOffsets[bindIdx] : pSizes[bindIdx]) : 0;
+-		b.stride = pStrides ? (uint32_t)pStrides[bindIdx] : 0;
 +        if (mvkBuffer) {
 +            b.mtlBuffer = mvkBuffer->getMTLBuffer();
 +            b.offset = mvkBuffer->getMTLBufferOffset() + pOffsets[bindIdx];
@@ -3557,10 +3558,12 @@ index d0452973..79403ae6 100644
 +            b.offset = 0;
 +            b.size = 0;
 +        }
- 		b.stride = pStrides ? (uint32_t)pStrides[bindIdx] : 0;
++		// Without strides (vkCmdBindVertexBuffers, or vkCmdBindVertexBuffers3KHR without setStride) the binding keeps its stride.
++		b.stride = pStrides ? (uint32_t)pStrides[bindIdx] : kMVKVertexStrideUnchanged;
          _bindings.push_back(b);
      }
-@@ -106,6 +110,365 @@
+ 
+@@ -106,6 +111,365 @@
      cmdEncoder->getState().bindIndexBuffer(_binding);
  }
  
@@ -3926,7 +3929,7 @@ index d0452973..79403ae6 100644
  
  #pragma mark -
  #pragma mark MVKCmdDraw
-@@ -131,6 +494,33 @@
+@@ -131,6 +495,33 @@
  }
  
  // Populates and encodes a MVKCmdDrawIndexedIndirect command, after populating indexed indirect buffers.
@@ -3960,7 +3963,7 @@ index d0452973..79403ae6 100644
  void MVKCmdDraw::encodeIndexedIndirect(MVKCommandEncoder* cmdEncoder) {
  
  	// Create an indexed indirect buffer and populate it from the draw arguments.
-@@ -169,7 +559,121 @@
+@@ -169,7 +560,121 @@
  	diiCmd.encode(cmdEncoder, ibb);
  }
  
@@ -4082,7 +4085,7 @@ index d0452973..79403ae6 100644
  
  	if (_vertexCount == 0 || _instanceCount == 0) { return; }	// Nothing to do.
  
-@@ -179,8 +683,14 @@
+@@ -179,8 +684,14 @@
  	auto& mtlFeats = cmdEncoder->getMetalFeatures();
  	auto& dvcLimits = cmdEncoder->getDeviceProperties().limits;
  
@@ -4098,7 +4101,7 @@ index d0452973..79403ae6 100644
  		encodeIndexedIndirect(cmdEncoder);
  		return;
  	}
-@@ -199,11 +709,14 @@
+@@ -199,11 +710,14 @@
  		uint32_t inControlPointCount = 0;
  		uint32_t patchCount = 0;
  	} tessParams;
@@ -4114,7 +4117,7 @@ index d0452973..79403ae6 100644
      }
      if (pipeline->needsDrawIdBuffer()) {
          tempDrawIDBuff = cmdEncoder->getTempMTLBuffer(sizeof(uint32_t));
-@@ -213,6 +726,7 @@
+@@ -213,6 +727,7 @@
      }
      for (uint32_t s : stages) {
          auto stage = MVKGraphicsStage(s);
@@ -4122,7 +4125,7 @@ index d0452973..79403ae6 100644
          cmdEncoder->finalizeDrawState(stage);	// Ensure all updated state has been submitted to Metal
  
  		if ( !pipeline->hasValidMTLPipelineStates() ) { return; }	// Abort if this pipeline stage could not be compiled.
-@@ -222,8 +736,13 @@
+@@ -222,8 +737,13 @@
  		switch (stage) {
              case kMVKGraphicsStageVertex: {
                  mtlTessCtlEncoder = cmdEncoder->getMTLComputeEncoder(kMVKCommandUseTessellationVertexTessCtl);
@@ -4137,7 +4140,7 @@ index d0452973..79403ae6 100644
                      [mtlTessCtlEncoder setBuffer: vtxOutBuff->_mtlBuffer
                                            offset: vtxOutBuff->_offset
                                           atIndex: pipeline->getImplicitBuffers(kMVKShaderStageVertex).ids[MVKImplicitBuffer::Output]];
-@@ -233,16 +752,16 @@
+@@ -233,16 +753,16 @@
                                            offset: tempDrawIDBuff->_offset
                                           atIndex: pipeline->getImplicitBuffers(kMVKShaderStageVertex).ids[MVKImplicitBuffer::DrawId]];
                  }
@@ -4158,7 +4161,7 @@ index d0452973..79403ae6 100644
                                        threadsPerThreadgroup: MTLSizeMake(vtxState.threadExecutionWidth, 1, 1)];
  				}
                  break;
-@@ -250,13 +769,13 @@
+@@ -250,13 +770,13 @@
              case kMVKGraphicsStageTessControl: {
                  mtlTessCtlEncoder = cmdEncoder->getMTLComputeEncoder(kMVKCommandUseTessellationVertexTessCtl);
                  if (pipeline->needsTessCtlOutputBuffer()) {
@@ -4174,7 +4177,7 @@ index d0452973..79403ae6 100644
                      [mtlTessCtlEncoder setBuffer: tcPatchOutBuff->_mtlBuffer
                                            offset: tcPatchOutBuff->_offset
                                           atIndex: pipeline->getImplicitBuffers(kMVKShaderStageTessCtl).ids[MVKImplicitBuffer::PatchOutput]];
-@@ -318,6 +837,13 @@
+@@ -318,6 +838,13 @@
                                          patchIndexBufferOffset: 0
                                                   instanceCount: 1
                                                    baseInstance: 0];
@@ -4188,7 +4191,7 @@ index d0452973..79403ae6 100644
                  } else {
                      MVKRenderSubpass* subpass = cmdEncoder->getSubpass();
                      uint32_t viewCount = subpass->isMultiview() ? subpass->getViewCountInMetalPass(cmdEncoder->getMultiviewPassIndex()) : 1;
-@@ -328,6 +854,10 @@
+@@ -328,6 +855,10 @@
                                                                  offset: tempDrawIDBuff->_offset
                                                                 atIndex: pipeline->getImplicitBuffers(kMVKShaderStageVertex).ids[MVKImplicitBuffer::DrawId]];
                      }
@@ -4199,7 +4202,7 @@ index d0452973..79403ae6 100644
                      if (mtlFeats.baseVertexInstanceDrawing) {
                          [cmdEncoder->_mtlRenderEncoder drawPrimitives: cmdEncoder->getMtlGraphics().getPrimitiveType()
                                                            vertexStart: _firstVertex
-@@ -444,17 +974,20 @@
+@@ -444,17 +975,20 @@
  }
  
  void MVKCmdDrawIndexed::encode(MVKCommandEncoder* cmdEncoder) {
@@ -4222,7 +4225,7 @@ index d0452973..79403ae6 100644
  		encodeIndexedIndirect(cmdEncoder);
  		return;
  	}
-@@ -469,8 +1002,14 @@
+@@ -469,8 +1003,14 @@
          auto* converted = convertUint8IndexBuffer(cmdEncoder, ibb);
          ibb.mtlBuffer = converted->_mtlBuffer;
          ibb.offset = converted->_offset;
@@ -4237,7 +4240,7 @@ index d0452973..79403ae6 100644
      size_t idxSize = mvkMTLIndexTypeSizeInBytes((MTLIndexType)ibb.mtlIndexType);
      VkDeviceSize idxBuffOffset = ibb.offset + (_firstIndex * idxSize);
  
-@@ -483,11 +1022,14 @@
+@@ -483,11 +1023,14 @@
  		uint32_t inControlPointCount = 0;
  		uint32_t patchCount = 0;
  	} tessParams;
@@ -4253,7 +4256,7 @@ index d0452973..79403ae6 100644
      }
      if (pipeline->needsDrawIdBuffer()) {
          tempDrawIDBuff = cmdEncoder->getTempMTLBuffer(sizeof(uint32_t));
-@@ -498,6 +1040,7 @@
+@@ -498,6 +1041,7 @@
      for (uint32_t s : stages) {
          auto stage = MVKGraphicsStage(s);
          id<MTLComputeCommandEncoder> mtlTessCtlEncoder = nil;
@@ -4261,7 +4264,7 @@ index d0452973..79403ae6 100644
          cmdEncoder->finalizeDrawState(stage);	// Ensure all updated state has been submitted to Metal
  
  		if ( !pipeline->hasValidMTLPipelineStates() ) { return; }	// Abort if this pipeline stage could not be compiled.
-@@ -505,8 +1048,13 @@
+@@ -505,8 +1049,13 @@
          switch (stage) {
              case kMVKGraphicsStageVertex: {
                  mtlTessCtlEncoder = cmdEncoder->getMTLComputeEncoder(kMVKCommandUseTessellationVertexTessCtl);
@@ -4276,7 +4279,7 @@ index d0452973..79403ae6 100644
                      [mtlTessCtlEncoder setBuffer: vtxOutBuff->_mtlBuffer
                                            offset: vtxOutBuff->_offset
                                           atIndex: pipeline->getImplicitBuffers(kMVKShaderStageVertex).ids[MVKImplicitBuffer::Output]];
-@@ -519,16 +1067,16 @@
+@@ -519,16 +1068,16 @@
  				[mtlTessCtlEncoder setBuffer: ibb.mtlBuffer
                                        offset: idxBuffOffset
                                       atIndex: pipeline->getImplicitBuffers(kMVKShaderStageVertex).ids[MVKImplicitBuffer::Index]];
@@ -4297,7 +4300,7 @@ index d0452973..79403ae6 100644
                                        threadsPerThreadgroup: MTLSizeMake(vtxState.threadExecutionWidth, 1, 1)];
  				}
                  break;
-@@ -536,13 +1084,13 @@
+@@ -536,13 +1085,13 @@
              case kMVKGraphicsStageTessControl: {
                  mtlTessCtlEncoder = cmdEncoder->getMTLComputeEncoder(kMVKCommandUseTessellationVertexTessCtl);
                  if (pipeline->needsTessCtlOutputBuffer()) {
@@ -4313,7 +4316,7 @@ index d0452973..79403ae6 100644
                      [mtlTessCtlEncoder setBuffer: tcPatchOutBuff->_mtlBuffer
                                            offset: tcPatchOutBuff->_offset
                                           atIndex: pipeline->getImplicitBuffers(kMVKShaderStageTessCtl).ids[MVKImplicitBuffer::PatchOutput]];
-@@ -607,6 +1155,18 @@
+@@ -607,6 +1156,18 @@
                                          patchIndexBufferOffset: 0
                                                   instanceCount: 1
                                                    baseInstance: 0];
@@ -4332,7 +4335,7 @@ index d0452973..79403ae6 100644
                  } else {
                      MVKRenderSubpass* subpass = cmdEncoder->getSubpass();
                      uint32_t viewCount = subpass->isMultiview() ? subpass->getViewCountInMetalPass(cmdEncoder->getMultiviewPassIndex()) : 1;
-@@ -617,6 +1177,10 @@
+@@ -617,6 +1178,10 @@
                                                                  offset: tempDrawIDBuff->_offset
                                                                 atIndex: pipeline->getImplicitBuffers(kMVKShaderStageVertex).ids[MVKImplicitBuffer::DrawId]];
                      }
@@ -4343,7 +4346,7 @@ index d0452973..79403ae6 100644
                      if (mtlFeats.baseVertexInstanceDrawing) {
                          [cmdEncoder->_mtlRenderEncoder drawIndexedPrimitives: cmdEncoder->getMtlGraphics().getPrimitiveType()
                                                                    indexCount: _indexCount
-@@ -647,7 +1211,8 @@
+@@ -647,7 +1212,8 @@
  // require yet more munging of the indirect buffers...
  static const uint32_t kMVKMaxDrawIndirectVertexCount = 1024 * KIBI;
  
@@ -4353,7 +4356,7 @@ index d0452973..79403ae6 100644
  		MVKCommandEncoder* cmdEncoder,
  		id<MTLBuffer> indirectBuffer,
  		VkDeviceSize indirectBufferOffset,
-@@ -655,14 +1220,15 @@
+@@ -655,14 +1221,15 @@
  		id<MTLBuffer> countBuffer,
  		VkDeviceSize countBufferOffset,
  		uint32_t drawCount,
@@ -4373,7 +4376,7 @@ index d0452973..79403ae6 100644
  	state.bindPipeline(computeEncoder, pipeline);
  	state.bindBuffer(computeEncoder, indirectBuffer, indirectBufferOffset, 0);
  	state.bindBuffer(computeEncoder, convertedBuffer->_mtlBuffer, convertedBuffer->_offset, 1);
-@@ -678,10 +1244,49 @@
+@@ -678,10 +1245,49 @@
  		[computeEncoder dispatchThreadgroups: MTLSizeMake(mvkCeilingDivide<NSUInteger>(drawCount, threadWidth), 1, 1)
  						  threadsPerThreadgroup: MTLSizeMake(threadWidth, 1, 1)];
  	}
@@ -4423,7 +4426,7 @@ index d0452973..79403ae6 100644
  typedef struct MVKIndirectZeroDivisorVertexBuffer {
  	uint32_t mtlBufferIndex;
  	uint32_t stride;
-@@ -770,6 +1375,90 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -770,6 +1376,90 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
  	}
  }
  
@@ -4514,7 +4517,7 @@ index d0452973..79403ae6 100644
  #pragma mark -
  #pragma mark MVKCmdDrawIndirect
  
-@@ -778,7 +1467,7 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -778,7 +1468,7 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
  										VkDeviceSize offset,
  										uint32_t drawCount,
  										uint32_t stride) {
@@ -4523,7 +4526,7 @@ index d0452973..79403ae6 100644
  	_mtlIndirectBuffer = mvkBuffer->getMTLBuffer();
  	_mtlIndirectBufferOffset = mvkBuffer->getMTLBufferOffset() + offset;
  	_mtlIndirectBufferStride = stride;
-@@ -815,6 +1504,15 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -815,6 +1505,15 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
  	return VK_SUCCESS;
  }
  
@@ -4539,7 +4542,7 @@ index d0452973..79403ae6 100644
  // Populates and encodes a MVKCmdDrawIndexedIndirect command, after populating indexed indirect buffers.
  void MVKCmdDrawIndirect::encodeIndexedIndirect(MVKCommandEncoder* cmdEncoder,
  														 id<MTLBuffer> indirectBuffer,
-@@ -864,15 +1562,38 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -864,15 +1563,38 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
  	diiCmd.encode(cmdEncoder, ibb);
  }
  
@@ -4579,7 +4582,7 @@ index d0452973..79403ae6 100644
  				indirectBuffer,
  				indirectBufferOffset,
  				indirectBufferStride,
-@@ -888,8 +1609,16 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -888,8 +1610,16 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
  	auto* pipeline = cmdEncoder->getGraphicsPipeline();
  	auto& mtlFeats = cmdEncoder->getMetalFeatures();
  	auto& dvcLimits = cmdEncoder->getDeviceProperties().limits;
@@ -4597,7 +4600,7 @@ index d0452973..79403ae6 100644
  		encodeIndexedIndirect(cmdEncoder, indirectBuffer, indirectBufferOffset, indirectBufferStride);
  		return;
  	}
-@@ -905,7 +1634,8 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -905,7 +1635,8 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
      cmdEncoder->_isIndexedDraw = false;
  
      bool needsInstanceAdjustment = cmdEncoder->getSubpass()->isMultiview() &&
@@ -4607,7 +4610,7 @@ index d0452973..79403ae6 100644
      // The indirect calls for dispatchThreadgroups:... and drawPatches:... have different formats.
      // We have to convert from the drawPrimitives:... format to them.
      // While we're at it, we can create the temporary output buffers once and reuse them
-@@ -937,7 +1667,7 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -937,7 +1668,7 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
          vertexCount = kMVKMaxDrawIndirectVertexCount;
          patchCount = mvkCeilingDivide(vertexCount, inControlPointCount);
          VkDeviceSize indirectSize = (2 * sizeof(MTLDispatchThreadgroupsIndirectArguments) + sizeof(MTLDrawPatchIndirectArguments) + sizeof(MTLStageInRegionIndirectArguments)) * _drawCount;
@@ -4616,7 +4619,7 @@ index d0452973..79403ae6 100644
  		VkDeviceSize paramsSize = paramsIncr * _drawCount;
          tempIndirectBuff = cmdEncoder->getTempMTLBuffer(indirectSize, true);
          mtlIndBuff = tempIndirectBuff->_mtlBuffer;
-@@ -945,17 +1675,17 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -945,17 +1676,17 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
  		tcParamsBuff = cmdEncoder->getTempMTLBuffer(paramsSize, true);
          mtlParmBuffOfst = tcParamsBuff->_offset;
          if (pipeline->needsVertexOutputBuffer()) {
@@ -4638,7 +4641,7 @@ index d0452973..79403ae6 100644
          NSUInteger sgSize = pipeline->getTessControlStageState().threadExecutionWidth;
          tcWorkgroupSize = mvkLeastCommonMultiple(outControlPointCount, sgSize);
          while (tcWorkgroupSize > dvcLimits.maxComputeWorkGroupSize[0]) {
-@@ -970,6 +1700,9 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -970,6 +1701,9 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
          mtlIndBuffOfst = tempIndirectBuff->_offset;
      }
  
@@ -4648,7 +4651,7 @@ index d0452973..79403ae6 100644
  	MVKPiplineStages stages;
      pipeline->getStages(stages);
  
-@@ -985,6 +1718,8 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -985,6 +1719,8 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
          for (uint32_t s : stages) {
              auto stage = MVKGraphicsStage(s);
              id<MTLComputeCommandEncoder> mtlTessCtlEncoder = nil;
@@ -4657,7 +4660,7 @@ index d0452973..79403ae6 100644
              if (drawIdx == 0 && stage == kMVKGraphicsStageVertex && pipeline->isTessellationPipeline()) {
                  // We need the indirect buffers now. This must be done before finalizing
                  // draw state, or the pipeline will get overridden. This is a good time
-@@ -1037,13 +1772,23 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1037,13 +1773,23 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
                  cmdEncoder->beginMetalRenderPass(kMVKCommandUseRestartSubpass);
              }
  
@@ -4682,7 +4685,7 @@ index d0452973..79403ae6 100644
                  case kMVKGraphicsStageVertex:
                      mtlTessCtlEncoder = cmdEncoder->getMTLComputeEncoder(kMVKCommandUseTessellationVertexTessCtl);
  					bindIndirectZeroDivisorVertexBuffers(cmdEncoder, stage, zeroDivisorBuffers, drawIdx);
-@@ -1057,6 +1802,11 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1057,6 +1803,11 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
                                                offset: tempDrawIDBuff->_offset + drawIdx * sizeof(uint32_t)
                                               atIndex: pipeline->getImplicitBuffers(kMVKShaderStageVertex).ids[MVKImplicitBuffer::DrawId]];
                      }
@@ -4694,7 +4697,7 @@ index d0452973..79403ae6 100644
  					// We must assume we can read up to the maximum number of vertices.
  					[mtlTessCtlEncoder setStageInRegion: MTLRegionMake2D(0, 0, vertexCount, vertexCount)];
  					[mtlTessCtlEncoder setStageInRegionWithIndirectBuffer: mtlIndBuff
-@@ -1133,6 +1883,7 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1133,6 +1884,7 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
                                                                      offset: tempDrawIDBuff->_offset + drawIdx * sizeof(uint32_t)
                                                                     atIndex: pipeline->getImplicitBuffers(kMVKShaderStageVertex).ids[MVKImplicitBuffer::DrawId]];
                          }
@@ -4702,7 +4705,7 @@ index d0452973..79403ae6 100644
                          [cmdEncoder->_mtlRenderEncoder drawPrimitives: cmdEncoder->getMtlGraphics().getPrimitiveType()
                                                         indirectBuffer: mtlIndBuff
                                                   indirectBufferOffset: mtlIndBuffOfst];
-@@ -1213,18 +1964,44 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1213,18 +1965,44 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
  	return VK_SUCCESS;
  }
  
@@ -4749,7 +4752,7 @@ index d0452973..79403ae6 100644
  				indirectBuffer,
  				indirectBufferOffset,
  				indirectBufferStride,
-@@ -1237,13 +2014,25 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1237,13 +2015,25 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
  		indirectBufferStride = sizeof(MTLDrawIndexedPrimitivesIndirectArguments);
  	}
  
@@ -4776,7 +4779,7 @@ index d0452973..79403ae6 100644
      }
  
  	MVKIndexMTLBufferBinding ibbTriFan = ibb;
-@@ -1261,8 +2050,9 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1261,8 +2051,9 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
  	MVKVertexAdjustments vtxAdjmts{};
  	vtxAdjmts.mtlIndexType = ibb.mtlIndexType;
  	vtxAdjmts.isMultiView = (cmdEncoder->getSubpass()->isMultiview() &&
@@ -4788,7 +4791,7 @@ index d0452973..79403ae6 100644
  #if MVK_USE_METAL_PRIVATE_API
  	// With private APIs for primitive restart, we need to handle disabled restart and raw Uint8 indices.
  	vtxAdjmts.isPrimRestart = cmdEncoder->getState().vkGraphics().isPrimitiveRestartEnabled();
-@@ -1300,10 +2090,17 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1300,10 +2091,17 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
          // But not too many, or we'll exhaust available VRAM.
          inControlPointCount = cmdEncoder->getVkGraphics().getPatchControlPoints();
          outControlPointCount = pipeline->getOutputControlPointCount();
@@ -4808,7 +4811,7 @@ index d0452973..79403ae6 100644
  		VkDeviceSize paramsSize = paramsIncr * _drawCount;
          tempIndirectBuff = cmdEncoder->getTempMTLBuffer(indirectSize, true);
          mtlIndBuff = tempIndirectBuff->_mtlBuffer;
-@@ -1311,19 +2108,19 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1311,19 +2109,19 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
          tcParamsBuff = cmdEncoder->getTempMTLBuffer(paramsSize, true);
          mtlParmBuffOfst = tcParamsBuff->_offset;
          if (pipeline->needsVertexOutputBuffer()) {
@@ -4833,7 +4836,7 @@ index d0452973..79403ae6 100644
          vtxThreadExecWidth = vtxState.threadExecutionWidth;
  
          NSUInteger sgSize = pipeline->getTessControlStageState().threadExecutionWidth;
-@@ -1345,6 +2142,9 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1345,6 +2143,9 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
  		}
      }
  
@@ -4843,7 +4846,7 @@ index d0452973..79403ae6 100644
  	MVKPiplineStages stages;
      pipeline->getStages(stages);
  
-@@ -1360,6 +2160,8 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1360,6 +2161,8 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
          for (uint32_t s : stages) {
              auto stage = MVKGraphicsStage(s);
              id<MTLComputeCommandEncoder> mtlTessCtlEncoder = nil;
@@ -4852,7 +4855,7 @@ index d0452973..79403ae6 100644
              if (stage == kMVKGraphicsStageVertex && pipeline->isTessellationPipeline()) {
  				cmdEncoder->encodeStoreActions(true);
  				MVKMetalComputeCommandEncoderState& state = cmdEncoder->getMtlCompute();
-@@ -1386,14 +2188,29 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1386,14 +2189,29 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
                  // We actually need to make a copy of the index buffer, because there's no way to tell Metal to
                  // offset an index buffer from a value in an indirect buffer. This also
                  // means that, to make a copy, we have to use a compute shader.
@@ -4885,7 +4888,7 @@ index d0452973..79403ae6 100644
              } else if (drawIdx == 0 && vtxAdjmts.needsAdjustment()) {
                  // Similarly, for multiview, we need to adjust the instance count now.
                  // Unfortunately, this requires switching to compute. Luckily, we don't also
-@@ -1424,10 +2241,19 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1424,10 +2242,19 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
                  cmdEncoder->beginMetalRenderPass(kMVKCommandUseRestartSubpass);
              }
  
@@ -4906,7 +4909,7 @@ index d0452973..79403ae6 100644
  
              switch (stage) {
                  case kMVKGraphicsStageVertex:
-@@ -1445,12 +2271,23 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1445,12 +2272,23 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
  					[mtlTessCtlEncoder setBuffer: vtxIndexBuff->_mtlBuffer
  										  offset: vtxIndexBuff->_offset
  										 atIndex: pipeline->getImplicitBuffers(kMVKShaderStageVertex).ids[MVKImplicitBuffer::Index]];
@@ -4931,7 +4934,7 @@ index d0452973..79403ae6 100644
  					[mtlTessCtlEncoder dispatchThreadgroupsWithIndirectBuffer: mtlIndBuff
  														 indirectBufferOffset: mtlTempIndBuffOfst
  														threadsPerThreadgroup: MTLSizeMake(vtxThreadExecWidth, 1, 1)];
-@@ -1522,6 +2359,7 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1522,6 +2360,7 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
                                                                      offset: tempDrawIDBuff->_offset + drawIdx * sizeof(uint32_t)
                                                                     atIndex: pipeline->getImplicitBuffers(kMVKShaderStageVertex).ids[MVKImplicitBuffer::DrawId]];
                          }
@@ -4939,7 +4942,7 @@ index d0452973..79403ae6 100644
                          [cmdEncoder->_mtlRenderEncoder drawIndexedPrimitives: cmdEncoder->getMtlGraphics().getPrimitiveType()
                                                                     indexType: (MTLIndexType)ibb.mtlIndexType
                                                                   indexBuffer: ibb.mtlBuffer
-@@ -1535,3 +2373,1305 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
+@@ -1535,3 +2374,1305 @@ static void bindIndirectZeroDivisorVertexBuffers(MVKCommandEncoder* cmdEncoder,
          }
      }
  }
@@ -11062,7 +11065,7 @@ index 0a4d180e..156c76d7 100644
 -
 -
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm b/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm
-index 199172a0..c9c3b539 100644
+index 199172a0..aafc51bf 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm
 +++ b/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm
 @@ -19,11 +19,14 @@
@@ -11526,7 +11529,16 @@ index 199172a0..c9c3b539 100644
  		bindBuffer(encoder, set->gpuBufferObject, set->gpuBufferOffset, idx, exists, bindings, binder);
  	}
  
-@@ -678,9 +846,14 @@ static void bindMetalResources(id<MTLCommandEncoder> encoder,
+@@ -668,6 +836,8 @@ static void bindMetalResources(id<MTLCommandEncoder> encoder,
+ 		uint32_t idx = resources.implicitBuffers.ids[buffer];
+ 		if (exists.buffers.get(idx) && bindings.buffers[idx] == MVKStageResourceBindings::ImplicitBuffer(buffer))
+ 			continue;
++		// A descriptor heap pipeline's push data and heaps sit where other layouts' sets 0 to 2 are bound.
++		unmarkDescriptorSetAtBuffer(exists, idx);
+ 		if (bindings.implicitBufferIndices[nvbuffer] != idx) {
+ 			// Index is changing, invalidate the old buffer since it will no longer get updated by other invalidations
+ 			uint32_t oldIndex = bindings.implicitBufferIndices[nvbuffer];
+@@ -678,9 +848,14 @@ static void bindMetalResources(id<MTLCommandEncoder> encoder,
  		exists.buffers.set(resources.implicitBuffers.ids[buffer]);
  		bindings.buffers[idx] = MVKStageResourceBindings::ImplicitBuffer(buffer);
  		switch (nvbuffer) {
@@ -11543,7 +11555,7 @@ index 199172a0..c9c3b539 100644
  			case MVKNonVolatileImplicitBuffer::Swizzle:
  				bindImmediateData(encoder, mvkEncoder, getImplicitBindingData(implicitBufferData.textureSwizzles, resourceCounts.textureIndex), idx, binder);
  				break;
-@@ -691,10 +864,18 @@ static void bindMetalResources(id<MTLCommandEncoder> encoder,
+@@ -691,10 +866,18 @@ static void bindMetalResources(id<MTLCommandEncoder> encoder,
  				bindImmediateData(encoder, mvkEncoder, getImplicitBindingData(implicitBufferData.dynamicOffsets, resourceCounts.dynamicOffsetBufferIndex), idx, binder);
  				break;
  			case MVKNonVolatileImplicitBuffer::ViewRange: {
@@ -11564,7 +11576,7 @@ index 199172a0..c9c3b539 100644
  				binder.setBytes(encoder, viewRange, sizeof(viewRange), idx);
  				break;
  			}
-@@ -714,6 +895,28 @@ static void bindMetalResources(id<MTLCommandEncoder> encoder,
+@@ -714,6 +897,28 @@ static void bindMetalResources(id<MTLCommandEncoder> encoder,
  				                  idx,
  				                  binder);
  				break;
@@ -11593,7 +11605,7 @@ index 199172a0..c9c3b539 100644
  			case MVKNonVolatileImplicitBuffer::Count:
  				assert(0);
  				break;
-@@ -843,7 +1046,9 @@ static void invalidateImplicitBuffer(MVKStageResourceBindings& bindings, MVKNonV
+@@ -843,7 +1048,9 @@ static void invalidateImplicitBuffer(MVKStageResourceBindings& bindings, MVKNonV
  
  /** If the contents of an implicit buffer changes, call this to ensure that the contents will be rebound before the next draw. */
  static void invalidateImplicitBuffer(MVKMetalGraphicsCommandEncoderState& state, MVKNonVolatileImplicitBuffer buffer) {
@@ -11604,7 +11616,7 @@ index 199172a0..c9c3b539 100644
  		MVKMetalGraphicsStage stage = static_cast<MVKMetalGraphicsStage>(i);
  		invalidateImplicitBuffer(state._bindings[stage], buffer);
  	}
-@@ -905,7 +1110,7 @@ static bool isCompatible(MVKUseResourceHelper::ResourceInfo current, MVKUseResou
+@@ -905,7 +1112,7 @@ static bool isCompatible(MVKUseResourceHelper::ResourceInfo current, MVKUseResou
  		if (stored.deferred)
  			entries[stored.stages].get(stored.write).push_back(resource);
  		else
@@ -11613,7 +11625,7 @@ index 199172a0..c9c3b539 100644
  	}
  }
  
-@@ -946,18 +1151,53 @@ static bool isCompatible(MVKUseResourceHelper::ResourceInfo current, MVKUseResou
+@@ -946,18 +1153,53 @@ static bool isCompatible(MVKUseResourceHelper::ResourceInfo current, MVKUseResou
  
  #pragma mark - MVKVulkanCommonCommandEncoderState
  
@@ -11669,7 +11681,7 @@ index 199172a0..c9c3b539 100644
  		MVKDescriptorSetLayout* dsl = layout->getDescriptorSetLayout(idx);
  		uint32_t size = dsl->cpuSize();
  		_pushDescriptor.cpuBufferSize = size;
-@@ -965,21 +1205,49 @@ static bool isCompatible(MVKUseResourceHelper::ResourceInfo current, MVKUseResou
+@@ -965,21 +1207,49 @@ static bool isCompatible(MVKUseResourceHelper::ResourceInfo current, MVKUseResou
  	}
  }
  
@@ -11722,7 +11734,7 @@ index 199172a0..c9c3b539 100644
  #pragma mark - MVKVulkanGraphicsCommandEncoderState
  
  MVKArrayRef<const MTLSamplePosition> MVKVulkanGraphicsCommandEncoderState::getSamplePositions() const {
-@@ -1015,20 +1283,43 @@ static bool isCompatible(MVKUseResourceHelper::ResourceInfo current, MVKUseResou
+@@ -1015,20 +1285,43 @@ static bool isCompatible(MVKUseResourceHelper::ResourceInfo current, MVKUseResou
  	}
  }
  
@@ -11769,7 +11781,7 @@ index 199172a0..c9c3b539 100644
  	}
  }
  
-@@ -1040,11 +1331,12 @@ static bool isCompatible(MVKUseResourceHelper::ResourceInfo current, MVKUseResou
+@@ -1040,11 +1333,12 @@ static bool isCompatible(MVKUseResourceHelper::ResourceInfo current, MVKUseResou
  	uint32_t setCount,
  	MVKDescriptorSet*const* sets,
  	uint32_t dynamicOffsetCount,
@@ -11785,7 +11797,7 @@ index 199172a0..c9c3b539 100644
  	}
  }
  
-@@ -1072,8 +1364,33 @@ static uint32_t getSampleCount(VkSampleCountFlags vk) {
+@@ -1072,8 +1366,33 @@ static uint32_t getSampleCount(VkSampleCountFlags vk) {
  	_primitiveRestartIndex = 0xFFFFFFFF;
  }
  
@@ -11820,7 +11832,7 @@ index 199172a0..c9c3b539 100644
  }
  void MVKMetalGraphicsCommandEncoderState::bindFragmentBytes(id<MTLRenderCommandEncoder> encoder, const void* data, size_t size, NSUInteger index) {
  	bindBytes(encoder, data, size, index, _exists.fragment(), _bindings.fragment(), MVKFragmentBinder());
-@@ -1085,7 +1402,7 @@ static uint32_t getSampleCount(VkSampleCountFlags vk) {
+@@ -1085,7 +1404,7 @@ static uint32_t getSampleCount(VkSampleCountFlags vk) {
  	bindSampler(encoder, sampler, index, _exists.fragment(), _bindings.fragment(), MVKFragmentBinder());
  }
  void MVKMetalGraphicsCommandEncoderState::bindVertexBuffer(id<MTLRenderCommandEncoder> encoder, id<MTLBuffer> buffer, VkDeviceSize offset, NSUInteger index) {
@@ -11829,7 +11841,7 @@ index 199172a0..c9c3b539 100644
  }
  void MVKMetalGraphicsCommandEncoderState::bindVertexBytes(id<MTLRenderCommandEncoder> encoder, const void* data, size_t size, NSUInteger index) {
  	bindBytes(encoder, data, size, index, _exists.vertex(), _bindings.vertex(), MVKVertexBinder());
-@@ -1097,14 +1414,111 @@ static uint32_t getSampleCount(VkSampleCountFlags vk) {
+@@ -1097,14 +1416,111 @@ static uint32_t getSampleCount(VkSampleCountFlags vk) {
  	bindSampler(encoder, sampler, index, _exists.vertex(), _bindings.vertex(), MVKVertexBinder());
  }
  
@@ -11941,7 +11953,7 @@ index 199172a0..c9c3b539 100644
  }
  
  static constexpr MVKRenderStateFlags FlagsScissor {
-@@ -1161,17 +1575,17 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1161,17 +1577,17 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  				[encoder setStencilFrontReferenceValue:_stencilReference.frontFaceValue backReferenceValue:_stencilReference.backFaceValue];
  		}
  #if MVK_USE_METAL_PRIVATE_API
@@ -11962,7 +11974,7 @@ index 199172a0..c9c3b539 100644
  					[mvkRendEnc setProvokingVertexMode:_provokingVertexMode];
  				}
  			}
-@@ -1214,6 +1628,9 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1214,6 +1630,9 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  		depthClipState.emulateViewportZ = !clamp && !clip;
  		uint32_t emulatedReversedDepthViewportMask = 0;
  		bool shouldEmulateReversedDepthViewports = shouldEmulateReversedDepthViewport(mvkEncoder.getDevice()->getPhysicalDevice());
@@ -11972,7 +11984,7 @@ index 199172a0..c9c3b539 100644
  		const VkViewport* viewports = dynamicStateFlags.has(MVKRenderStateFlag::Viewports) ? vk._viewports : pipeline->getViewports();
  		uint32_t numViewports = PICK_STATE(Viewports)->numViewports;
  		VkViewport adjustedViewports[kMVKMaxViewportScissorCount];
-@@ -1235,6 +1652,10 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1235,6 +1654,10 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  				emulatedReversedDepthViewportMask |= 1u << i;
  				std::swap(adjustedViewports[i].minDepth, adjustedViewports[i].maxDepth);
  			}
@@ -11983,7 +11995,7 @@ index 199172a0..c9c3b539 100644
  		}
  		mvkEncoder.getState().setGraphicsEmulatedReversedDepthViewportMask(emulatedReversedDepthViewportMask);
  		mvkEncoder.getState().setGraphicsDepthClipState(depthClipState);
-@@ -1318,7 +1739,8 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1318,7 +1741,8 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  		_stateReady.addAll(FlagsDepthStencil);
  		MVKRenderSubpass* subpass = mvkEncoder.getSubpass();
  		MVKMTLDepthStencilDescriptorData desc;
@@ -11993,7 +12005,7 @@ index 199172a0..c9c3b539 100644
  			const MVKMTLDepthStencilDescriptorData& op = PICK_STATE(StencilOp)->depthStencil;
  			desc.backFaceStencilData.op = op.backFaceStencilData.op;
  			desc.frontFaceStencilData.op = op.frontFaceStencilData.op;
-@@ -1329,7 +1751,7 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1329,7 +1753,7 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  			desc.backFaceStencilData.writeMask = write.backFaceStencilData.writeMask;
  			desc.frontFaceStencilData.writeMask = write.frontFaceStencilData.writeMask;
  		}
@@ -12002,7 +12014,7 @@ index 199172a0..c9c3b539 100644
  			desc.depthWriteEnabled = PICK_STATE(DepthWriteEnable)->depthStencil.depthWriteEnabled;
  			desc.depthCompareFunction = PICK_STATE(DepthCompareOp)->depthStencil.depthCompareFunction;
  		}
-@@ -1390,8 +1812,8 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1390,8 +1814,8 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  #endif
  #if MVK_USE_METAL_PRIVATE_API
  		if (anyStateNeeded.has(MVKRenderStateFlag::PrimitiveRestartEnable) &&
@@ -12013,7 +12025,7 @@ index 199172a0..c9c3b539 100644
  		{
  			auto mvkRendEnc = static_cast<id<MVKMTLRenderCommandEncoder>>(mvkEncoder._mtlRenderEncoder);
  			bool wasEnabled = _flags.has(MVKMetalRenderEncoderStateFlag::PrimitiveRestartEnable);
-@@ -1440,6 +1862,7 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1440,6 +1864,7 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  	}
  }
  
@@ -12021,7 +12033,7 @@ index 199172a0..c9c3b539 100644
  void MVKMetalGraphicsCommandEncoderState::prepareDraw(
    id<MTLRenderCommandEncoder> encoder,
    MVKCommandEncoder& mvkEncoder,
-@@ -1455,9 +1878,10 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1455,9 +1880,10 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  		id<MTLRenderPipelineState> mtlPipeline;
  		const MVKRenderSubpass* subpass = mvkEncoder.getSubpass();
  		if (subpass->isMultiview() && !pipeline->isTessellationPipeline()) {
@@ -12034,7 +12046,7 @@ index 199172a0..c9c3b539 100644
  		}
  		if (mtlPipeline != _pipeline) {
  			_pipeline = mtlPipeline;
-@@ -1468,16 +1892,52 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1468,16 +1894,52 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  	// State
  	bindState(encoder, mvkEncoder, vk);
  
@@ -12089,7 +12101,7 @@ index 199172a0..c9c3b539 100644
  
  void MVKMetalGraphicsCommandEncoderState::prepareHelperDraw(
    id<MTLRenderCommandEncoder> encoder,
-@@ -1505,6 +1965,7 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1505,6 +1967,7 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  	});
  	_flags.removeAll({
  		MVKMetalRenderEncoderStateFlag::PipelineReady,
@@ -12097,7 +12109,7 @@ index 199172a0..c9c3b539 100644
  	});
  	if (_pipeline != state.pipeline) {
  		_pipeline = state.pipeline;
-@@ -1556,18 +2017,18 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1556,18 +2019,18 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  		[encoder setViewport:mvkMTLViewportFromVkViewport(viewport)];
  	}
  #if MVK_USE_METAL_PRIVATE_API
@@ -12119,7 +12131,7 @@ index 199172a0..c9c3b539 100644
  				[mvkRendEnc setProvokingVertexMode:_provokingVertexMode];
  			}
  		}
-@@ -1587,7 +2048,7 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1587,7 +2050,7 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  	}
  }
  void MVKMetalComputeCommandEncoderState::bindBuffer(id<MTLComputeCommandEncoder> encoder, id<MTLBuffer> buffer, VkDeviceSize offset, NSUInteger index) {
@@ -12128,7 +12140,7 @@ index 199172a0..c9c3b539 100644
  }
  void MVKMetalComputeCommandEncoderState::bindBytes(id<MTLComputeCommandEncoder> encoder, const void* data, size_t size, NSUInteger index) {
  	::bindBytes(encoder, data, size, index, _exists, _bindings, MVKComputeBinder());
-@@ -1609,7 +2070,11 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1609,7 +2072,11 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  	if (!mtlPipeline) // Abort if pipeline could not be created.
  		return;
  
@@ -12141,7 +12153,7 @@ index 199172a0..c9c3b539 100644
  
  	if (_pipeline != mtlPipeline) {
  		_pipeline = mtlPipeline;
-@@ -1619,13 +2084,45 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1619,13 +2086,45 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  	if (_vkStage != kMVKShaderStageCompute) {
  		if (_vkStage != kMVKShaderStageCount) {
  			// Switching between graphics and compute, need to invalidate implicit buffers too
@@ -12188,7 +12200,7 @@ index 199172a0..c9c3b539 100644
  	mvkEncoder.getState().mtlShared()._useResource.bindAndResetCompute(encoder);
  }
  
-@@ -1637,24 +2134,20 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1637,24 +2136,20 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  	MVKShaderStage stage)
  {
  	MVKGraphicsPipeline* pipeline = vk._pipeline;
@@ -12220,7 +12232,7 @@ index 199172a0..c9c3b539 100644
  
  	if (_vkPipeline != pipeline) {
  		_vkPipeline = pipeline;
-@@ -1671,6 +2164,12 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1671,6 +2166,12 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  			invalidateDescriptorSetImplicitBuffers(*this);
  			_exists.descriptorSetData.reset();
  		}
@@ -12233,7 +12245,7 @@ index 199172a0..c9c3b539 100644
  		_vkStage = stage;
  	}
  
-@@ -1687,6 +2186,15 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+@@ -1687,6 +2188,15 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
  
  #pragma mark - MVKCommandEncoderState
  
@@ -12249,7 +12261,7 @@ index 199172a0..c9c3b539 100644
  static constexpr MVKRenderStateFlags SampleLocationFlags {
  	MVKRenderStateFlag::SampleLocations,
  	MVKRenderStateFlag::SampleLocationsEnable,
-@@ -1750,16 +2258,13 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
+@@ -1750,16 +2260,13 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
  }
  
  void MVKCommandEncoderState::setGraphicsDepthClipState(const MVKDepthClipState& depthClipState) {
@@ -12271,7 +12283,7 @@ index 199172a0..c9c3b539 100644
  }
  
  void MVKCommandEncoderState::bindGraphicsPipeline(MVKGraphicsPipeline* pipeline) {
-@@ -1769,6 +2274,7 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
+@@ -1769,6 +2276,7 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
  	if (_vkGraphics._layout != layout) {
  		if (!_vkGraphics._layout || _vkGraphics._layout->getPushConstantsLength() < layout->getPushConstantsLength()) {
  			mvkEnsureSize(_vkShared._pushConstants, layout->getPushConstantsLength());
@@ -12279,7 +12291,7 @@ index 199172a0..c9c3b539 100644
  			invalidateImplicitBuffer(*this, VK_PIPELINE_BIND_POINT_GRAPHICS, MVKNonVolatileImplicitBuffer::PushConstant);
  		}
  		_vkGraphics.setLayout(layout);
-@@ -1781,16 +2287,148 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
+@@ -1781,16 +2289,148 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
  	if (_vkCompute._layout != layout) {
  		if (!_vkCompute._layout || _vkCompute._layout->getPushConstantsLength() < layout->getPushConstantsLength()) {
  			mvkEnsureSize(_vkShared._pushConstants, layout->getPushConstantsLength());
@@ -12430,7 +12442,7 @@ index 199172a0..c9c3b539 100644
  }
  
  void MVKCommandEncoderState::bindDescriptorSets(
-@@ -1801,17 +2439,45 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
+@@ -1801,17 +2441,45 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
    MVKDescriptorSet*const* sets,
    uint32_t dynamicOffsetCount,
    const uint32_t* dynamicOffsets) {
@@ -12485,7 +12497,7 @@ index 199172a0..c9c3b539 100644
  	}
  }
  
-@@ -1819,25 +2485,40 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
+@@ -1819,30 +2487,50 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
  	switch (bindPoint) {
  		case VK_PIPELINE_BIND_POINT_GRAPHICS: return &_vkGraphics;
  		case VK_PIPELINE_BIND_POINT_COMPUTE:  return &_vkCompute;
@@ -12533,7 +12545,18 @@ index 199172a0..c9c3b539 100644
  	}
  }
  
-@@ -1854,22 +2535,48 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
+ void MVKCommandEncoderState::bindVertexBuffers(uint32_t firstBinding, MVKArrayRef<const MVKVertexMTLBufferBinding> buffers) {
+-	mvkCopy(&_vkGraphics._vertexBuffers[firstBinding], buffers.data(), buffers.size());
++	for (size_t i = 0; i < buffers.size(); i++) {
++		auto& dst = _vkGraphics._vertexBuffers[firstBinding + i];
++		uint32_t stride = buffers[i].stride == kMVKVertexStrideUnchanged ? dst.stride : buffers[i].stride;
++		dst = buffers[i];
++		dst.stride = stride;
++	}
+ }
+ 
+ void MVKCommandEncoderState::bindIndexBuffer(const MVKIndexMTLBufferBinding& buffer) {
+@@ -1854,22 +2542,48 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
  }
  
  void MVKCommandEncoderState::offsetZeroDivisorVertexBuffers(MVKCommandEncoder& mvkEncoder, MVKGraphicsStage stage, MVKGraphicsPipeline* pipeline, uint32_t firstInstance) {
@@ -12588,7 +12611,7 @@ index 199172a0..c9c3b539 100644
  	}
  }
  
-@@ -1879,6 +2586,12 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
+@@ -1879,6 +2593,12 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
  	_mtlActiveEncoder = CommandEncoderClass::Graphics;
  }
  
@@ -12601,7 +12624,7 @@ index 199172a0..c9c3b539 100644
  void MVKCommandEncoderState::beginComputeEncoding() {
  	_mtlCompute.reset();
  	_mtlShared.reset();
-@@ -1887,6 +2600,7 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
+@@ -1887,6 +2607,7 @@ static void invalidateImplicitBuffer(MVKCommandEncoderState& state, VkPipelineBi
  
  template <typename Fn>
  void MVKCommandEncoderState::applyToActiveMTLState(VkPipelineBindPoint bindPoint, Fn&& fn) {
@@ -12609,7 +12632,7 @@ index 199172a0..c9c3b539 100644
  	switch (_mtlActiveEncoder) {
  		case CommandEncoderClass::Graphics:
  			if (bindPoint != VK_PIPELINE_BIND_POINT_COMPUTE)
-@@ -2048,6 +2762,9 @@ struct alignas(8) QueryResultOffsets {
+@@ -2048,6 +2769,9 @@ struct alignas(8) QueryResultOffsets {
  	if (_metalVisibilityResultMode != MTLVisibilityResultModeDisabled) {
  		nextMetalQuery(mvkEncoder);
  		_metalVisibilityResultMode = MTLVisibilityResultModeDisabled;
@@ -14600,13 +14623,16 @@ index 3787d6bf..b857e96c 100644
  }
  
 diff --git a/MoltenVK/MoltenVK/Commands/MVKMTLResourceBindings.h b/MoltenVK/MoltenVK/Commands/MVKMTLResourceBindings.h
-index 6175f58a..79716d25 100644
+index 6175f58a..ea91a49e 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKMTLResourceBindings.h
 +++ b/MoltenVK/MoltenVK/Commands/MVKMTLResourceBindings.h
-@@ -36,6 +36,16 @@ typedef struct MVKVertexMTLBufferBinding {
+@@ -36,6 +36,19 @@ typedef struct MVKVertexMTLBufferBinding {
  	uint32_t stride = 0;
  } MVKVertexMTLBufferBinding;
  
++/** A vertex binding stride meaning the binding keeps the stride it has. */
++static constexpr uint32_t kMVKVertexStrideUnchanged = UINT32_MAX;
++
 +// A buffer binding that also carries its Metal argument index. v1.4.1 split the old
 +// general MVKMTLBufferBinding into vertex/index variants that dropped the index; the
 +// transform-feedback code (PR #1943) needs a buffer + offset + index together.
@@ -19018,7 +19044,7 @@ index 534a414f..7a1d606b 100644
  #pragma mark MVKDeviceObjectPool
  
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
-index 359f8a2b..7039244c 100644
+index 359f8a2b..4d59cb5b 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
 @@ -18,9 +18,11 @@
@@ -19490,7 +19516,7 @@ index 359f8a2b..7039244c 100644
 +				heapProps->maxPushDataSize = kMVKDescriptorHeapMaxPushDataSize;
 +				heapProps->imageCaptureReplayOpaqueDataSize = 0;
 +				heapProps->maxDescriptorHeapEmbeddedSamplers = 4096;
-+				heapProps->samplerYcbcrConversionCount = 3;	// The planes' textures, one after another
++				heapProps->samplerYcbcrConversionCount = 1;	// Y'CbCr samplers are embedded: one constexpr sampler
 +				heapProps->sparseDescriptorHeaps = false;
 +				heapProps->protectedDescriptorHeaps = false;
 +				break;
@@ -20973,7 +20999,7 @@ index 359f8a2b..7039244c 100644
  	}
  	return mvkBuff;
  }
-@@ -4640,20 +5859,675 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4640,20 +5859,681 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	mvkRemoveFirstOccurance(_resources, mvkBuff);
  	if (mvkIsAnyFlagEnabled(mvkBuff->getUsage(), VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT)) {
  		mvkRemoveFirstOccurance(_gpuAddressableBuffers, mvkBuff);
@@ -21441,11 +21467,17 @@ index 359f8a2b..7039244c 100644
 +	for (const auto* next = (const VkBaseInStructure*)pCreateInfo->pNext; next; next = next->pNext) {
 +		size_t size = 0;
 +		switch (next->sType) {
-+			case VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO:          size = sizeof(VkSamplerReductionModeCreateInfo); break;
-+			case VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT: size = sizeof(VkSamplerCustomBorderColorCreateInfoEXT); break;
-+			case VK_STRUCTURE_TYPE_SAMPLER_BORDER_COLOR_COMPONENT_MAPPING_CREATE_INFO_EXT: size = sizeof(VkSamplerBorderColorComponentMappingCreateInfoEXT); break;
-+			case VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO:              size = sizeof(VkSamplerYcbcrConversionInfo); break;
-+			case VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_INDEX_CREATE_INFO_EXT: size = sizeof(VkSamplerCustomBorderColorIndexCreateInfoEXT); break;
++			// Up to the end of the last member, leaving out tail padding, which apps may leave uninitialized.
++			case VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO:
++				size = offsetof(VkSamplerReductionModeCreateInfo, reductionMode) + sizeof(VkSamplerReductionMode); break;
++			case VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT:
++				size = offsetof(VkSamplerCustomBorderColorCreateInfoEXT, format) + sizeof(VkFormat); break;
++			case VK_STRUCTURE_TYPE_SAMPLER_BORDER_COLOR_COMPONENT_MAPPING_CREATE_INFO_EXT:
++				size = offsetof(VkSamplerBorderColorComponentMappingCreateInfoEXT, srgb) + sizeof(VkBool32); break;
++			case VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO:
++				size = sizeof(VkSamplerYcbcrConversionInfo); break;
++			case VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_INDEX_CREATE_INFO_EXT:
++				size = offsetof(VkSamplerCustomBorderColorIndexCreateInfoEXT, index) + sizeof(uint32_t); break;
 +			default: break;
 +		}
 +		key.append((const char*)&next->sType, sizeof(VkStructureType));
@@ -21496,7 +21528,7 @@ index 359f8a2b..7039244c 100644
 +					MVKImageView* view = ((MVKImage*)pView->image)->getDescriptorHeapView(pView);
 +					id<MTLTexture> tex = view ? view->getMTLTexture(0) : nil;
 +					words[0] = tex ? tex.gpuResourceID._impl : 0;
-+					// Y'CbCr: each plane's texture (samplerYcbcrConversionCount descriptors).
++					// Y'CbCr: each plane's texture, one after another (combinedImageSamplerDescriptorCount descriptors).
 +					uint8_t planeCount = view ? view->getPlaneCount() : 1;
 +					if (planeCount > 1 && mvkFindStructInChain<VkSamplerYcbcrConversionInfo>(pView, VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO)) {
 +						uint64_t planes[3] = { words[0] };
@@ -21656,7 +21688,7 @@ index 359f8a2b..7039244c 100644
  	lock_guard<mutex> lock(_rezLock);
  	for (auto& mb : mvkImg->_memoryBindings) {
  		_resources.push_back(mb);
-@@ -4696,6 +6570,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4696,6 +6576,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  								   MVKCommandUse cmdUse) {
  	if (!mvkIsAnyFlagEnabled(barrier.dstStageMask, VK_PIPELINE_STAGE_HOST_BIT) ||
  		!mvkIsAnyFlagEnabled(barrier.dstAccessMask, VK_ACCESS_HOST_READ_BIT) ) { return; }
@@ -21665,7 +21697,7 @@ index 359f8a2b..7039244c 100644
  	lock_guard<mutex> lock(_rezLock);
  	for (auto& rez : _resources) {
  		rez->applyMemoryBarrier(barrier, cmdEncoder, cmdUse);
-@@ -4841,6 +6717,7 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4841,6 +6723,7 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		}
  		if (mvkBlitEnc.mtlBlitEncoder) { [mvkBlitEnc.mtlBlitEncoder endEncoding]; }
  		if (mvkBlitEnc.mtlCmdBuffer) {
@@ -21673,7 +21705,7 @@ index 359f8a2b..7039244c 100644
  			[mvkBlitEnc.mtlCmdBuffer commit];
  			[mvkBlitEnc.mtlCmdBuffer waitUntilCompleted];
  		}
-@@ -4869,14 +6746,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4869,14 +6752,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	if ( !viewMask ) { return 0; }
  	assert(passIdx < getMultiviewMetalPassCount(viewMask));
  	uint32_t mask = viewMask;
@@ -21692,7 +21724,7 @@ index 359f8a2b..7039244c 100644
  	} else {
  		for (uint32_t i = 0; i <= passIdx; ++i) {
  			mask = mvkGetNextViewMaskGroup(mask, &startView, nullptr);
-@@ -4906,6 +6780,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4906,6 +6786,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	return ((_physicalDevice->_metalFeatures.maxPerStageBufferCount - 1) - binding);
  }
  
@@ -21701,7 +21733,7 @@ index 359f8a2b..7039244c 100644
  VkDeviceSize MVKDevice::getVkFormatTexelBufferAlignment(VkFormat format, MVKBaseObject* mvkObj) {
  	VkDeviceSize deviceAlignment = 0;
  	id<MTLDevice> mtlDev = _physicalDevice->_mtlDevice;
-@@ -4917,11 +6793,58 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4917,11 +6799,58 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		// typically have stricter alignment requirements due to it being a 2-component format.
  		mtlPixFmt = mvkPixFmts->getChromaSubsamplingPlaneMTLPixelFormat(format, 1);
  	}
@@ -21761,7 +21793,7 @@ index 359f8a2b..7039244c 100644
  MVKVisibilityBuffer MVKDevice::getVisibilityBuffer() {
  	std::lock_guard<std::mutex> guard(_vizLock);
  	if (_visibilityBuffers.empty())
-@@ -4967,6 +6890,293 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4967,6 +6896,293 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	return _dummyBlitMTLBuffer;
  }
  
@@ -22055,7 +22087,7 @@ index 359f8a2b..7039244c 100644
  MTLCompileOptions* MVKDevice::getMTLCompileOptions(uint32_t fpFastMathFlags,
  												   bool preserveInvariance) {
  	MTLCompileOptions* mtlCompOpt = [MTLCompileOptions new];
-@@ -4988,15 +7198,19 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4988,15 +7204,19 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	// TODO: Some MSL functions have different behavour than Vulkan and could probably been overwritten
  	// during shader compilation. For example, MSL fract() doesn't handle Inf->NaN like Vulkan.
  	if ([mtlCompOpt respondsToSelector: @selector(mathMode)]) {
@@ -22084,7 +22116,7 @@ index 359f8a2b..7039244c 100644
  		}
  		mtlCompOpt.mathMode = mtlMathMode;
  		mtlCompOpt.mathFloatingPointFunctions = mtlFPFuncs;
-@@ -5006,24 +7220,63 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5006,24 +7226,63 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		mtlCompOpt.fastMathEnabled = mvkAreAllFlagsEnabled(fpFastMathFlags, mvk::kSPIRVFPFastMathModesSupported);
  	}
  
@@ -22159,7 +22191,7 @@ index 359f8a2b..7039244c 100644
  }
  
  void MVKDevice::startAutoGPUCapture(MVKConfigAutoGPUCaptureScope autoGPUCaptureScope, id mtlCaptureObject) {
-@@ -5252,10 +7505,697 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5252,10 +7511,697 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		}
  	}
  
@@ -22857,7 +22889,7 @@ index 359f8a2b..7039244c 100644
  // Perf stats that last the duration of the app process.
  static MVKPerformanceStatistics _processPerformanceStats = {};
  
-@@ -5267,7 +8207,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5267,7 +8213,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  void MVKDevice::initConfiguration() {
  	bool needsLiveTrackingForCopy = _physicalDevice->_isUsingMetalArgumentBuffers && _physicalDevice->_metalFeatures.needsArgumentBufferEncoders;
  	bool needsLiveTrackingForEncode = !hasResidencySet() && (getMVKConfig().liveCheckAllResources || _enabledDescriptorIndexingFeatures.descriptorBindingPartiallyBound);
@@ -22870,7 +22902,7 @@ index 359f8a2b..7039244c 100644
  }
  
  void MVKDevice::initPhysicalDevice(MVKPhysicalDevice* physicalDevice, const VkDeviceCreateInfo* pCreateInfo) {
-@@ -5548,7 +8492,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5548,7 +8498,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		auto& queues = _queuesByQueueFamilyIndex[qfIdx];
  		uint32_t qCnt = min(pQFInfo->queueCount, qfProps.queueCount);
  		for (uint32_t qIdx = 0; qIdx < qCnt; qIdx++) {
@@ -22881,7 +22913,7 @@ index 359f8a2b..7039244c 100644
  		}
  	}
  }
-@@ -5575,7 +8521,64 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5575,7 +8527,64 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	}
  }
  
@@ -22946,7 +22978,7 @@ index 359f8a2b..7039244c 100644
  	if (_isPerformanceTracking) {
  		auto perfLogStyle = getMVKConfig().activityPerformanceLoggingStyle;
  		if (perfLogStyle == MVK_CONFIG_ACTIVITY_PERFORMANCE_LOGGING_STYLE_DEVICE_LIFETIME) {
-@@ -5591,16 +8594,40 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5591,16 +8600,40 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	for (auto& queues : _queuesByQueueFamilyIndex) {
  		mvkDestroyContainerContents(queues);
  	}
@@ -23286,7 +23318,7 @@ index 00b182b8..81934068 100644
  	_mtlHeap = nil;
  
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKImage.h b/MoltenVK/MoltenVK/GPUObjects/MVKImage.h
-index 45ddd3a4..f7549271 100644
+index 45ddd3a4..b936ebd7 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKImage.h
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKImage.h
 @@ -152,6 +152,21 @@ protected:
@@ -23490,7 +23522,14 @@ index 45ddd3a4..f7549271 100644
  	/** Returns the Metal MTLSamplerAddressMode corresponding to the specified Vulkan VkSamplerAddressMode. */
  	MTLSamplerAddressMode getMTLSamplerAddressMode(VkSamplerAddressMode vkMode);
  
-@@ -751,5 +844,6 @@ protected:
+@@ -745,11 +838,12 @@ public:
+ protected:
+ 	void propagateDebugName() override {}
+ 	MTLSamplerDescriptor* newMTLSamplerDescriptor(const VkSamplerCreateInfo* pCreateInfo);
+-	void initConstExprSampler(const VkSamplerCreateInfo* pCreateInfo);
++	SPIRV_CROSS_NAMESPACE::MSLConstexprSampler makeConstExprSampler(const VkSamplerCreateInfo* pCreateInfo) const;
+ 	void detachMemory();
+ 
  	id<MTLSamplerState> _mtlSamplerState;
  	SPIRV_CROSS_NAMESPACE::MSLConstexprSampler _constExprSampler;
  	MVKSamplerYcbcrConversion* _ycbcrConversion;
@@ -23498,7 +23537,7 @@ index 45ddd3a4..f7549271 100644
  	bool _requiresConstExprSampler;
  };
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm b/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
-index 2b394922..ba48c955 100644
+index 2b394922..fa6c2ec6 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
 @@ -55,8 +55,10 @@ static uint32_t mvkGetMTLTextureIOSurfaceID(id<MTLTexture> tex) {
@@ -24026,13 +24065,20 @@ index 2b394922..ba48c955 100644
  
  	if (pCreateInfo->samples > VK_SAMPLE_COUNT_1_BIT) {
  		setConfigurationResult(reportError(VK_ERROR_FEATURE_NOT_PRESENT, "vkCreateImage() : If tiling is VK_IMAGE_TILING_LINEAR, samples must be VK_SAMPLE_COUNT_1_BIT."));
-@@ -1496,7 +1861,57 @@ static MTLRegion getMTLRegion(const ImgRgn& imgRgn) {
+@@ -1496,7 +1861,64 @@ static MTLRegion getMTLRegion(const ImgRgn& imgRgn) {
  	}
  }
  
 +MVKImageView* MVKImage::getDescriptorHeapView(const VkImageViewCreateInfo* pCreateInfo) {
-+	// The view's identity: its create info but for the chain, and the parts of the chain that change the view.
-+	std::string key((const char*)&pCreateInfo->flags, sizeof(VkImageViewCreateInfo) - offsetof(VkImageViewCreateInfo, flags));
++	// The view's identity: its create info but for the image and the chain (field by field, leaving out padding,
++	// which apps may leave uninitialized), and the parts of the chain that change the view.
++	std::string key;
++	auto append = [&key](const auto& field) { key.append((const char*)&field, sizeof(field)); };
++	append(pCreateInfo->flags);
++	append(pCreateInfo->viewType);
++	append(pCreateInfo->format);
++	append(pCreateInfo->components);
++	append(pCreateInfo->subresourceRange);
 +	for (const auto* next = (const VkBaseInStructure*)pCreateInfo->pNext; next; next = next->pNext) {
 +		switch (next->sType) {
 +			case VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO:
@@ -24084,7 +24130,7 @@ index 2b394922..ba48c955 100644
  	mvkDestroyContainerContents(_memoryBindings);
  	mvkDestroyContainerContents(_planes);
      releaseIOSurface();
-@@ -1573,10 +1988,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1573,10 +1995,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  VkResult MVKPresentableSwapchainImage::acquireAndSignalWhenAvailable(MVKSemaphore* semaphore, MVKFence* fence) {
  
@@ -24097,7 +24143,7 @@ index 2b394922..ba48c955 100644
  	lock_guard<mutex> lock(_availabilityLock);
  
  	// Upon acquisition, update acquisition ID immediately, to move it to the back of the chain,
-@@ -1599,6 +2012,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1599,6 +2019,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  			}
  			signal(signaler.semaphore, signaler.semaphoreSignalToken, mtlCmdBuff);
  			signal(signaler.fence);
@@ -24105,7 +24151,7 @@ index 2b394922..ba48c955 100644
  			[mtlCmdBuff commit];
  		}
  
-@@ -1624,8 +2038,11 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1624,8 +2045,11 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  			uint32_t attemptCnt = _swapchain->getImageCount();	// Attempt a resonable number of times
  			for (uint32_t attemptIdx = 0; !_mtlDrawable && attemptIdx < attemptCnt; attemptIdx++) {
  				uint64_t startTime = getPerformanceTimestamp();
@@ -24117,7 +24163,7 @@ index 2b394922..ba48c955 100644
  				hasInvalidFormat = _mtlDrawable && !_mtlDrawable.texture.pixelFormat;
  				if (hasInvalidFormat) { releaseMetalDrawable(); }
  			}
-@@ -1633,6 +2050,11 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1633,6 +2057,11 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  				setConfigurationResult(reportError(VK_ERROR_OUT_OF_DATE_KHR, "CAMetalDrawable with valid format could not be acquired after %d attempts.", attemptCnt));
  			} else if ( !_mtlDrawable ) {
  				setConfigurationResult(reportError(VK_ERROR_OUT_OF_POOL_MEMORY, "CAMetalDrawable could not be acquired after %d attempts.", attemptCnt));
@@ -24129,7 +24175,7 @@ index 2b394922..ba48c955 100644
  			}
  		}
  	}
-@@ -1641,6 +2063,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1641,6 +2070,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  // If not headless, retrieve the MTLTexture directly from the CAMetalDrawable.
  id<MTLTexture> MVKPresentableSwapchainImage::getMTLTexture(uint8_t planeIndex) {
@@ -24137,7 +24183,7 @@ index 2b394922..ba48c955 100644
  	return _mtlTextureHeadless ? _mtlTextureHeadless : getCAMetalDrawable().texture;
  }
  
-@@ -1648,15 +2071,28 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1648,15 +2078,28 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  // Pass MVKImagePresentInfo by value because it may not exist when the callback runs.
  VkResult MVKPresentableSwapchainImage::presentCAMetalDrawable(id<MTLCommandBuffer> mtlCmdBuff,
  															  MVKImagePresentInfo presentInfo) {
@@ -24166,7 +24212,7 @@ index 2b394922..ba48c955 100644
  
  		addPresentedHandler(mtlDrwbl, presentInfo, signaler);
  
-@@ -1667,24 +2103,32 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1667,24 +2110,32 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		}
  		if (presentInfo.desiredPresentTime) {
  			[mtlDrwbl presentAtTime: (double)presentInfo.desiredPresentTime * 1.0e-9];
@@ -24202,7 +24248,7 @@ index 2b394922..ba48c955 100644
  		[mtlDrwbl release];
  		release();
  		if (_swapchain) { _swapchain->notifyPresentComplete(presentInfo); }
-@@ -1706,7 +2150,10 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1706,7 +2157,10 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		// when an app uses a single semaphore or fence for more than one swapchain image.
  		// Because the semaphore or fence will be signaled by more than one image, it will
  		// get out of sync, and the final use of the image would not be signaled as a result.
@@ -24214,7 +24260,7 @@ index 2b394922..ba48c955 100644
  	} else {
  		// If this image is not yet available, extract and signal the first semaphore and fence.
  		MVKSwapchainSignaler signaler;
-@@ -1723,8 +2170,16 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1723,8 +2177,16 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  													   MVKSwapchainSignaler signaler) {
  	beginPresentation(presentInfo);
  
@@ -24231,7 +24277,7 @@ index 2b394922..ba48c955 100644
  		endPresentation(presentInfo, signaler, mtlDrwbl.presentedTime * 1.0e9);
  	}];
  #else
-@@ -1734,10 +2189,24 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1734,10 +2196,24 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  #endif
  }
  
@@ -24258,7 +24304,7 @@ index 2b394922..ba48c955 100644
  	_beginPresentTime = mvkGetRuntimeNanoseconds();
  	_presentationStartTime = getPerformanceTimestamp();
  }
-@@ -1750,14 +2219,30 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1750,14 +2226,30 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  	// which should be reasonably accurate (sub-ms) to the presentation time. The presentation
  	// time will not be available if the presentation did not actually happen, such as when
  	// running headless, or on a test harness that is not attached to the windowing system.
@@ -24290,7 +24336,7 @@ index 2b394922..ba48c955 100644
  	}
  
  	// Makes an image available for acquisition by the app.
-@@ -1769,6 +2254,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1769,6 +2261,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  // Releases the CAMetalDrawable underlying this image.
  void MVKPresentableSwapchainImage::releaseMetalDrawable() {
@@ -24299,7 +24345,7 @@ index 2b394922..ba48c955 100644
      [_mtlDrawable release];
  	_mtlDrawable = nil;
  }
-@@ -1781,6 +2268,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1781,6 +2275,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  	if ( !_availability.isAvailable ) {
  		signalAndUntrack(_preSignaler);
@@ -24307,7 +24353,7 @@ index 2b394922..ba48c955 100644
  		for (auto& sig : _availabilitySignalers) {
  			signalAndUntrack(sig);
  		}
-@@ -1811,6 +2299,21 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1811,6 +2306,21 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  			_mtlTextureHeadless = [[getMTLDevice() newTextureWithDescriptor: mtlTexDesc] retain];	// retained
  		}
@@ -24329,7 +24375,7 @@ index 2b394922..ba48c955 100644
  	}
  }
  
-@@ -1819,6 +2322,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1819,6 +2329,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  	releaseMetalDrawable();
  	[_mtlTextureHeadless release];
  	_mtlTextureHeadless = nil;
@@ -24339,7 +24385,7 @@ index 2b394922..ba48c955 100644
  	MVKSwapchainImage::destroy();
  }
  
-@@ -1903,6 +2409,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1903,6 +2416,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
              MVKAssert(baseMTLTexture, "Attempting to create an MTLTexture view from a nil base texture.");
              initializeMTLTexture(newMTLTextureFromBaseMTLTexture(baseMTLTexture)); // retained
@@ -24347,7 +24393,7 @@ index 2b394922..ba48c955 100644
          }
          return _mtlTexture;
      } else {
-@@ -1911,6 +2418,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1911,6 +2425,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  }
  
  bool MVKImageViewPlane::matchesMTLTextureViewBase(id<MTLTexture> mtlTexture) {
@@ -24357,7 +24403,7 @@ index 2b394922..ba48c955 100644
      id<MTLTexture> cachedBaseMTLTexture = mvkGetBaseMTLTexture(_mtlTexture);
      if (cachedBaseMTLTexture == mtlTexture) { return true; }
  
-@@ -1949,7 +2459,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1949,7 +2466,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
      return newMTLTextureFromBaseMTLTexture(_imageView->_image->getMTLTexture(_planeIndex));
  }
  
@@ -24366,7 +24412,7 @@ index 2b394922..ba48c955 100644
      MVKAssert(baseMTLTexture, "Attempting to create an MTLTexture view from a nil base texture.");
      if ( !baseMTLTexture ) { return nil; }
  
-@@ -2025,7 +2535,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2025,7 +2542,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
      }
      [aliasTex release];
      return texView;
@@ -24375,7 +24421,7 @@ index 2b394922..ba48c955 100644
  
  
  #pragma mark Construction
-@@ -2202,6 +2712,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2202,6 +2719,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		[tex release];
  		_mtlTexture = nil;
  	}
@@ -24384,7 +24430,7 @@ index 2b394922..ba48c955 100644
  }
  
  MVKImageViewPlane::~MVKImageViewPlane() {
-@@ -2292,6 +2804,12 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2292,6 +2811,12 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  				if (mvkAreAllFlagsEnabled(_usage, newUsage)) { _usage = newUsage; }
  				break;
  			}
@@ -24397,7 +24443,7 @@ index 2b394922..ba48c955 100644
              /* case VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO_KHR: {
                  const VkSamplerYcbcrConversionInfoKHR* sampConvInfo = (const VkSamplerYcbcrConversionInfoKHR*)next;
                  break;
-@@ -2327,6 +2845,29 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2327,6 +2852,29 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		_subresourceRange.layerCount = imgLayerCnt - _subresourceRange.baseArrayLayer;
  	}
  
@@ -24427,22 +24473,19 @@ index 2b394922..ba48c955 100644
  	auto& mtlFeats = getMetalFeatures();
  	bool isAttachment = mvkIsAnyFlagEnabled(_usage, (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
  													 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-@@ -2472,6 +3013,14 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
+@@ -2472,6 +3020,11 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
  #pragma mark -
  #pragma mark MVKSampler
  
 +SPIRV_CROSS_NAMESPACE::MSLConstexprSampler MVKSampler::getEmbeddedConstexprSampler(const VkSamplerCreateInfo* pCreateInfo) {
-+	if (_requiresConstExprSampler) { return _constExprSampler; }
-+	_requiresConstExprSampler = true;
-+	initConstExprSampler(pCreateInfo);
-+	_requiresConstExprSampler = false;
-+	return _constExprSampler;
++	// Built anew when this sampler doesn't keep one: pipelines can be created on several threads at once.
++	return _requiresConstExprSampler ? _constExprSampler : makeConstExprSampler(pCreateInfo);
 +}
 +
  bool MVKSampler::getConstexprSampler(mvk::MSLResourceBinding& resourceBinding) {
  	resourceBinding.requiresConstExprSampler = _requiresConstExprSampler;
  	if (_requiresConstExprSampler) {
-@@ -2570,6 +3119,31 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
+@@ -2570,6 +3123,31 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
  
  	_requiresConstExprSampler = (pCreateInfo->compareEnable && !getMetalFeatures().depthSampleCompare) || _ycbcrConversion;
  
@@ -24474,6 +24517,63 @@ index 2b394922..ba48c955 100644
  	@autoreleasepool {
  		auto mtlDev = getMTLDevice();
  		@synchronized (mtlDev) {
+@@ -2579,7 +3157,7 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
+ 
+ 	device->getLiveResources().add(_mtlSamplerState);
+ 
+-	initConstExprSampler(pCreateInfo);
++	if (_requiresConstExprSampler) { _constExprSampler = makeConstExprSampler(pCreateInfo); }
+ }
+ 
+ static MSLSamplerMipFilter getSpvMipFilterFromVkMipMode(VkSamplerMipmapMode vkMipMode) {
+@@ -2638,27 +3216,28 @@ static MSLSamplerBorderColor getSpvBorderColorFromVkBorderColor(VkBorderColor vk
+ 	}
+ }
+ 
+-void MVKSampler::initConstExprSampler(const VkSamplerCreateInfo* pCreateInfo) {
+-	if ( !_requiresConstExprSampler ) { return; }
+-
+-	_constExprSampler.coord = pCreateInfo->unnormalizedCoordinates ? MSL_SAMPLER_COORD_PIXEL : MSL_SAMPLER_COORD_NORMALIZED;
+-	_constExprSampler.min_filter = getSpvMinMagFilterFromVkFilter(pCreateInfo->minFilter);
+-	_constExprSampler.mag_filter = getSpvMinMagFilterFromVkFilter(pCreateInfo->magFilter);
+-	_constExprSampler.mip_filter = getSpvMipFilterFromVkMipMode(pCreateInfo->mipmapMode);
+-	_constExprSampler.s_address = getSpvAddressModeFromVkAddressMode(pCreateInfo->addressModeU);
+-	_constExprSampler.t_address = getSpvAddressModeFromVkAddressMode(pCreateInfo->addressModeV);
+-	_constExprSampler.r_address = getSpvAddressModeFromVkAddressMode(pCreateInfo->addressModeW);
+-	_constExprSampler.compare_func = getSpvCompFuncFromVkCompOp(pCreateInfo->compareOp);
+-	_constExprSampler.border_color = getSpvBorderColorFromVkBorderColor(pCreateInfo->borderColor);
+-	_constExprSampler.lod_clamp_min = pCreateInfo->minLod;
+-	_constExprSampler.lod_clamp_max = pCreateInfo->maxLod;
+-	_constExprSampler.max_anisotropy = pCreateInfo->maxAnisotropy;
+-	_constExprSampler.compare_enable = pCreateInfo->compareEnable;
+-	_constExprSampler.lod_clamp_enable = false;
+-	_constExprSampler.anisotropy_enable = pCreateInfo->anisotropyEnable;
++SPIRV_CROSS_NAMESPACE::MSLConstexprSampler MVKSampler::makeConstExprSampler(const VkSamplerCreateInfo* pCreateInfo) const {
++	SPIRV_CROSS_NAMESPACE::MSLConstexprSampler sampler;
++
++	sampler.coord = pCreateInfo->unnormalizedCoordinates ? MSL_SAMPLER_COORD_PIXEL : MSL_SAMPLER_COORD_NORMALIZED;
++	sampler.min_filter = getSpvMinMagFilterFromVkFilter(pCreateInfo->minFilter);
++	sampler.mag_filter = getSpvMinMagFilterFromVkFilter(pCreateInfo->magFilter);
++	sampler.mip_filter = getSpvMipFilterFromVkMipMode(pCreateInfo->mipmapMode);
++	sampler.s_address = getSpvAddressModeFromVkAddressMode(pCreateInfo->addressModeU);
++	sampler.t_address = getSpvAddressModeFromVkAddressMode(pCreateInfo->addressModeV);
++	sampler.r_address = getSpvAddressModeFromVkAddressMode(pCreateInfo->addressModeW);
++	sampler.compare_func = getSpvCompFuncFromVkCompOp(pCreateInfo->compareOp);
++	sampler.border_color = getSpvBorderColorFromVkBorderColor(pCreateInfo->borderColor);
++	sampler.lod_clamp_min = pCreateInfo->minLod;
++	sampler.lod_clamp_max = pCreateInfo->maxLod;
++	sampler.max_anisotropy = pCreateInfo->maxAnisotropy;
++	sampler.compare_enable = pCreateInfo->compareEnable;
++	sampler.lod_clamp_enable = false;
++	sampler.anisotropy_enable = pCreateInfo->anisotropyEnable;
+     if (_ycbcrConversion) {
+-        _ycbcrConversion->updateConstExprSampler(_constExprSampler);
++        _ycbcrConversion->updateConstExprSampler(sampler);
+     }
++	return sampler;
+ }
+ 
+ // Memory detached in destructor too, as a fail-safe.
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKInstance.h b/MoltenVK/MoltenVK/GPUObjects/MVKInstance.h
 index 1d2c08f5..0e5dab22 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKInstance.h
@@ -24497,7 +24597,7 @@ index 1d2c08f5..0e5dab22 100644
  	MVKSmallVector<MVKDebugReportCallback*> _debugReportCallbacks;
  	MVKSmallVector<MVKDebugUtilsMessenger*> _debugUtilMessengers;
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKInstance.mm b/MoltenVK/MoltenVK/GPUObjects/MVKInstance.mm
-index ef69994a..1432ad53 100644
+index ef69994a..f0ecaef3 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKInstance.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKInstance.mm
 @@ -34,6 +34,7 @@
@@ -24536,7 +24636,16 @@ index ef69994a..1432ad53 100644
      if (_appInfo.apiVersion == 0) {
          _appInfo.apiVersion = VK_API_VERSION_1_0;   // Default
      }
-@@ -757,8 +761,36 @@
+@@ -453,6 +457,8 @@
+ // Add an extension function.
+ #define ADD_INST_EXT_ENTRY_POINT(func, EXT)					ADD_ENTRY_POINT(func, 0, VK_##EXT##_EXTENSION_NAME, 0, nullptr, false)
+ #define ADD_DVC_EXT_ENTRY_POINT(func, EXT)					ADD_ENTRY_POINT(func, 0, VK_##EXT##_EXTENSION_NAME, 0, nullptr, true)
++// Add an extension function that also requires a second extension.
++#define ADD_DVC_EXT_AND_EXT_ENTRY_POINT(func, EXT1, EXT2)	ADD_ENTRY_POINT(func, 0, VK_##EXT1##_EXTENSION_NAME, 0, VK_##EXT2##_EXTENSION_NAME, true)
+ 
+ // Add an extension function that requires either another extension or a certain core version.
+ #define ADD_INST_EXT_VER_OR_EXT_ENTRY_POINT(func, EXT1, API, EXT2)	\
+@@ -757,8 +763,36 @@
  	ADD_DVC_EXT_ENTRY_POINT_ALIAS(vkCmdSetLineStippleEXT, vkCmdSetLineStipple, EXT_LINE_RASTERIZATION);
  
  	// Device extension functions.
@@ -24573,7 +24682,7 @@ index ef69994a..1432ad53 100644
      ADD_DVC_EXT_ENTRY_POINT(vkCreateDeferredOperationKHR, KHR_DEFERRED_HOST_OPERATIONS);
      ADD_DVC_EXT_ENTRY_POINT(vkDeferredOperationJoinKHR, KHR_DEFERRED_HOST_OPERATIONS);
      ADD_DVC_EXT_ENTRY_POINT(vkDestroyDeferredOperationKHR, KHR_DEFERRED_HOST_OPERATIONS);
-@@ -777,6 +809,12 @@
+@@ -777,6 +811,12 @@
  	ADD_DVC_EXT_VER_OR_EXT_ENTRY_POINT(vkAcquireNextImage2KHR, KHR_SWAPCHAIN, 1_1, KHR_DEVICE_GROUP);
  	ADD_DVC_EXT_ENTRY_POINT(vkWaitForPresentKHR, KHR_PRESENT_WAIT);
  	ADD_DVC_EXT_ENTRY_POINT(vkWaitForPresent2KHR, KHR_PRESENT_WAIT_2);
@@ -24586,7 +24695,7 @@ index ef69994a..1432ad53 100644
  	ADD_DVC_EXT_ENTRY_POINT(vkReleaseSwapchainImagesKHR, KHR_SWAPCHAIN_MAINTENANCE_1);
  	ADD_DVC_EXT_ENTRY_POINT_ALIAS(vkGetCalibratedTimestampsEXT, vkGetCalibratedTimestampsKHR, EXT_CALIBRATED_TIMESTAMPS);
  	ADD_DVC_EXT_ENTRY_POINT_ALIAS(vkGetPhysicalDeviceCalibrateableTimeDomainsEXT, vkGetPhysicalDeviceCalibrateableTimeDomainsKHR, EXT_CALIBRATED_TIMESTAMPS);
-@@ -787,12 +825,59 @@
+@@ -787,12 +827,59 @@
  	ADD_DVC_EXT_ENTRY_POINT(vkCmdDebugMarkerInsertEXT, EXT_DEBUG_MARKER);
  	ADD_DVC_EXT_ENTRY_POINT(vkGetMemoryHostPointerPropertiesEXT, EXT_EXTERNAL_MEMORY_HOST);
  	ADD_DVC_EXT_ENTRY_POINT(vkSetHdrMetadataEXT, EXT_HDR_METADATA);
@@ -24603,13 +24712,13 @@ index ef69994a..1432ad53 100644
 +	ADD_DVC_EXT_ENTRY_POINT(vkCmdUpdateMemoryKHR, KHR_DEVICE_ADDRESS_COMMANDS);
 +	ADD_DVC_EXT_ENTRY_POINT(vkCmdFillMemoryKHR, KHR_DEVICE_ADDRESS_COMMANDS);
 +	ADD_DVC_EXT_ENTRY_POINT(vkCmdCopyQueryPoolResultsToMemoryKHR, KHR_DEVICE_ADDRESS_COMMANDS);
-+	ADD_DVC_EXT_ENTRY_POINT(vkCmdDrawMeshTasksIndirect2EXT, KHR_DEVICE_ADDRESS_COMMANDS);
-+	ADD_DVC_EXT_ENTRY_POINT(vkCmdDrawMeshTasksIndirectCount2EXT, KHR_DEVICE_ADDRESS_COMMANDS);
-+	ADD_DVC_EXT_ENTRY_POINT(vkCmdBindTransformFeedbackBuffers2EXT, KHR_DEVICE_ADDRESS_COMMANDS);
-+	ADD_DVC_EXT_ENTRY_POINT(vkCmdBeginTransformFeedback2EXT, KHR_DEVICE_ADDRESS_COMMANDS);
-+	ADD_DVC_EXT_ENTRY_POINT(vkCmdEndTransformFeedback2EXT, KHR_DEVICE_ADDRESS_COMMANDS);
-+	ADD_DVC_EXT_ENTRY_POINT(vkCmdDrawIndirectByteCount2EXT, KHR_DEVICE_ADDRESS_COMMANDS);
-+	ADD_DVC_EXT_ENTRY_POINT(vkCreateAccelerationStructure2KHR, KHR_DEVICE_ADDRESS_COMMANDS);
++	ADD_DVC_EXT_AND_EXT_ENTRY_POINT(vkCmdDrawMeshTasksIndirect2EXT, KHR_DEVICE_ADDRESS_COMMANDS, EXT_MESH_SHADER);
++	ADD_DVC_EXT_AND_EXT_ENTRY_POINT(vkCmdDrawMeshTasksIndirectCount2EXT, KHR_DEVICE_ADDRESS_COMMANDS, EXT_MESH_SHADER);
++	ADD_DVC_EXT_AND_EXT_ENTRY_POINT(vkCmdBindTransformFeedbackBuffers2EXT, KHR_DEVICE_ADDRESS_COMMANDS, EXT_TRANSFORM_FEEDBACK);
++	ADD_DVC_EXT_AND_EXT_ENTRY_POINT(vkCmdBeginTransformFeedback2EXT, KHR_DEVICE_ADDRESS_COMMANDS, EXT_TRANSFORM_FEEDBACK);
++	ADD_DVC_EXT_AND_EXT_ENTRY_POINT(vkCmdEndTransformFeedback2EXT, KHR_DEVICE_ADDRESS_COMMANDS, EXT_TRANSFORM_FEEDBACK);
++	ADD_DVC_EXT_AND_EXT_ENTRY_POINT(vkCmdDrawIndirectByteCount2EXT, KHR_DEVICE_ADDRESS_COMMANDS, EXT_TRANSFORM_FEEDBACK);
++	ADD_DVC_EXT_AND_EXT_ENTRY_POINT(vkCreateAccelerationStructure2KHR, KHR_DEVICE_ADDRESS_COMMANDS, KHR_ACCELERATION_STRUCTURE);
 +	ADD_DVC_EXT_ENTRY_POINT(vkGetPhysicalDeviceDescriptorSizeEXT, EXT_DESCRIPTOR_HEAP);
 +	ADD_DVC_EXT_ENTRY_POINT(vkWriteSamplerDescriptorsEXT, EXT_DESCRIPTOR_HEAP);
 +	ADD_DVC_EXT_ENTRY_POINT(vkWriteResourceDescriptorsEXT, EXT_DESCRIPTOR_HEAP);
@@ -24646,7 +24755,7 @@ index ef69994a..1432ad53 100644
  	ADD_DVC_EXT_ENTRY_POINT(vkGetRefreshCycleDurationGOOGLE, GOOGLE_DISPLAY_TIMING);
  	ADD_DVC_EXT_ENTRY_POINT(vkGetPastPresentationTimingGOOGLE, GOOGLE_DISPLAY_TIMING);
  	ADD_DVC_EXT_ENTRY_POINT(vkCmdSetLogicOpEXT, EXT_EXTENDED_DYNAMIC_STATE_2);
-@@ -817,9 +902,13 @@
+@@ -817,9 +904,13 @@
  	ADD_DVC_EXT_ENTRY_POINT(vkCmdSetRasterizationStreamEXT, EXT_EXTENDED_DYNAMIC_STATE_3);
  	ADD_DVC_EXT_ENTRY_POINT(vkCmdSetSampleLocationsEnableEXT, EXT_EXTENDED_DYNAMIC_STATE_3);
  	ADD_DVC_EXT_ENTRY_POINT(vkCmdSetSampleMaskEXT, EXT_EXTENDED_DYNAMIC_STATE_3);
@@ -24660,7 +24769,7 @@ index ef69994a..1432ad53 100644
  }
  
  void MVKInstance::logVersions() {
-@@ -856,4 +945,3 @@
+@@ -856,4 +947,3 @@
  	mvkDestroyContainerContents(_debugReportCallbacks);
  	mvkDestroyContainerContents(_debugUtilMessengers);
  }
@@ -25552,7 +25661,7 @@ index e385e9bd..b93b5de1 100644
  
  
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
-index 47bbd4fc..ec4ce24e 100644
+index 47bbd4fc..dfd5f479 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
 @@ -21,12 +21,16 @@
@@ -25943,7 +26052,7 @@ index 47bbd4fc..ec4ce24e 100644
  MVKPipeline::MVKPipeline(MVKDevice* device, MVKPipelineCache* pipelineCache, MVKPipelineLayout* layout,
  						 VkPipelineCreateFlags2 flags, MVKPipeline* parent) :
  	MVKVulkanAPIDeviceObject(device),
-@@ -424,12 +618,142 @@ static bool isWriteable(VkDescriptorType type) {
+@@ -424,12 +618,143 @@ static bool isWriteable(VkDescriptorType type) {
  	_layout->release();
  }
  
@@ -26057,8 +26166,9 @@ index 47bbd4fc..ec4ce24e 100644
 +			DescriptorHeapMapping dhm;
 +			const VkSamplerCreateInfo* pEmbeddedSampler = nullptr;
 +			if ( !mvkGetDescriptorHeapMapping(info->pMappings[i], dhm.mapping, pEmbeddedSampler) ) {
-+				reportWarning(VK_ERROR_FEATURE_NOT_PRESENT, "Descriptor mapping source %d is not supported.", info->pMappings[i].source);
-+				continue;
++				// Shader record sources: the shader would read a resource nothing binds, so the pipeline fails.
++				setConfigurationResult(reportError(VK_ERROR_FEATURE_NOT_PRESENT, "Descriptor mapping source %d is not supported.", info->pMappings[i].source));
++				return;
 +			}
 +			dhm.stage = shaderConfig.options.entryPointStage;
 +			if (pEmbeddedSampler) {
@@ -26087,7 +26197,7 @@ index 47bbd4fc..ec4ce24e 100644
  	dst.implicitBuffers.needed |= MVKImplicitBufferList(MVKImplicitBuffer::Swizzle,       results.needsSwizzleBuffer);
  	dst.implicitBuffers.needed |= MVKImplicitBufferList(MVKImplicitBuffer::Output,        results.needsOutputBuffer);
  	dst.implicitBuffers.needed |= MVKImplicitBufferList(MVKImplicitBuffer::PatchOutput,   results.needsPatchOutputBuffer);
-@@ -439,14 +763,20 @@ static void populateResourceUsage(MVKPipelineStageResourceInfo& dst, SPIRVToMSLC
+@@ -439,14 +764,20 @@ static void populateResourceUsage(MVKPipelineStageResourceInfo& dst, SPIRVToMSLC
  	dst.implicitBuffers.needed |= MVKImplicitBufferList(MVKImplicitBuffer::ViewRange,     results.needsViewRangeBuffer);
  	dst.implicitBuffers.needed |= MVKImplicitBufferList(MVKImplicitBuffer::DrawId,        results.needsDrawId);
  	dst.implicitBuffers.needed |= MVKImplicitBufferList(MVKImplicitBuffer::DepthClip,     results.needsDepthClipStateBuffer);
@@ -26112,7 +26222,7 @@ index 47bbd4fc..ec4ce24e 100644
  	}
  	for (const auto& binding : src.resourceBindings) {
  		if (!binding.outIsUsedByShader)
-@@ -458,8 +788,8 @@ static void populateResourceUsage(MVKPipelineStageResourceInfo& dst, SPIRVToMSLC
+@@ -458,8 +789,8 @@ static void populateResourceUsage(MVKPipelineStageResourceInfo& dst, SPIRVToMSLC
  			continue;
  		}
  		assert(binding.resourceBinding.desc_set < kMVKMaxDescriptorSetCount);
@@ -26123,7 +26233,7 @@ index 47bbd4fc..ec4ce24e 100644
  			continue;
  		uint32_t count = binding.resourceBinding.count;
  		switch (binding.resourceBinding.basetype) {
-@@ -477,14 +807,18 @@ static void populateResourceUsage(MVKPipelineStageResourceInfo& dst, SPIRVToMSLC
+@@ -477,14 +808,18 @@ static void populateResourceUsage(MVKPipelineStageResourceInfo& dst, SPIRVToMSLC
  						dst.resources.textures.setRange(binding.resourceBinding.msl_texture, binding.resourceBinding.msl_texture + count);
  				}
  				break;
@@ -26144,7 +26254,7 @@ index 47bbd4fc..ec4ce24e 100644
  			dst.resources.buffers.set(i);
  			dst.resources.descriptorSetData.set(i);
  		}
-@@ -502,21 +836,72 @@ static void populateResourceUsage(MVKPipelineStageResourceInfo& dst, SPIRVToMSLC
+@@ -502,21 +837,72 @@ static void populateResourceUsage(MVKPipelineStageResourceInfo& dst, SPIRVToMSLC
      if (isTessellationPipeline()) {
          stages.push_back(kMVKGraphicsStageVertex);
          stages.push_back(kMVKGraphicsStageTessControl);
@@ -26221,7 +26331,7 @@ index 47bbd4fc..ec4ce24e 100644
  
  	vtxPLDesc.computeFunction = pVtxFunctions[1].getMTLFunction();
      vtxPLDesc.stageInputDescriptor.indexType = MTLIndexTypeUInt16;
-@@ -526,11 +911,12 @@ static void populateResourceUsage(MVKPipelineStageResourceInfo& dst, SPIRVToMSLC
+@@ -526,11 +912,12 @@ static void populateResourceUsage(MVKPipelineStageResourceInfo& dst, SPIRVToMSLC
                  blDesc.stepFunction = MTLStepFunctionThreadPositionInGridXIndexed;
          }
      }
@@ -26236,7 +26346,7 @@ index 47bbd4fc..ec4ce24e 100644
  
  	if (pVertexFB) {
  		if (!res) {
-@@ -542,13 +928,56 @@ static void populateResourceUsage(MVKPipelineStageResourceInfo& dst, SPIRVToMSLC
+@@ -542,13 +929,56 @@ static void populateResourceUsage(MVKPipelineStageResourceInfo& dst, SPIRVToMSLC
  	return res;
  }
  
@@ -26294,7 +26404,7 @@ index 47bbd4fc..ec4ce24e 100644
  	if (pTessCtlFB) {
  		if (!res) {
  			mvkDisableFlags(pTessCtlFB->flags, VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT);
-@@ -609,6 +1038,22 @@ static void warnIfUnsupportedRobustnessEnabled(MVKPipeline* pipeline, const T* p
+@@ -609,6 +1039,22 @@ static void warnIfUnsupportedRobustnessEnabled(MVKPipeline* pipeline, const T* p
  	}
  }
  
@@ -26317,7 +26427,7 @@ index 47bbd4fc..ec4ce24e 100644
  static MVKShaderModule* getOrCreateShaderModule(MVKDevice* device, const VkPipelineShaderStageCreateInfo* pCreateInfo,
                                                     bool& ownsShaderModule) {
  	if (pCreateInfo && pCreateInfo->module == VK_NULL_HANDLE) {
-@@ -626,6 +1071,32 @@ static void warnIfUnsupportedRobustnessEnabled(MVKPipeline* pipeline, const T* p
+@@ -626,6 +1072,32 @@ static void warnIfUnsupportedRobustnessEnabled(MVKPipeline* pipeline, const T* p
  	return pCreateInfo ? (MVKShaderModule*)pCreateInfo->module : nullptr;
  }
  
@@ -26350,7 +26460,7 @@ index 47bbd4fc..ec4ce24e 100644
  static MVKRenderStateFlags getRenderStateFlags(VkDynamicState vk) {
  	switch (vk) {
  		case VK_DYNAMIC_STATE_BLEND_CONSTANTS:             return MVKRenderStateFlag::BlendConstants;
-@@ -701,14 +1172,57 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -701,14 +1173,57 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  	return false;
  }
  
@@ -26409,7 +26519,7 @@ index 47bbd4fc..ec4ce24e 100644
  
  	_primitiveTopologyClass = MTLPrimitiveTopologyClassUnspecified;
  	if (pCreateInfo->pInputAssemblyState)
-@@ -720,6 +1234,13 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -720,6 +1235,13 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  	const VkPipelineRenderingCreateInfo* pRendInfo = getRenderingCreateInfo(pCreateInfo);
  	_isRasterizing = !isRasterizationDisabled(pCreateInfo);
  	_isRasterizingColor = _isRasterizing && mvkHasColorAttachments(pRendInfo);
@@ -26423,7 +26533,7 @@ index 47bbd4fc..ec4ce24e 100644
  	populateRenderingAttachmentInfo(pCreateInfo);
  
  	const VkPipelineCreationFeedbackCreateInfo* pFeedbackInfo = nullptr;
-@@ -754,21 +1275,25 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -754,21 +1276,25 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  	const VkPipelineShaderStageCreateInfo* pVertexSS = nullptr;
  	const VkPipelineShaderStageCreateInfo* pTessCtlSS = nullptr;
  	const VkPipelineShaderStageCreateInfo* pTessEvalSS = nullptr;
@@ -26450,7 +26560,7 @@ index 47bbd4fc..ec4ce24e 100644
  				pTessCtlSS = pSS;
  				if (pFeedbackInfo && pFeedbackInfo->pPipelineStageCreationFeedbacks) {
  					pTessCtlFB = &pFeedbackInfo->pPipelineStageCreationFeedbacks[i];
-@@ -786,25 +1311,67 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -786,25 +1312,67 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  					pFragmentFB = &pFeedbackInfo->pPipelineStageCreationFeedbacks[i];
  				}
  				break;
@@ -26519,7 +26629,7 @@ index 47bbd4fc..ec4ce24e 100644
  		_isTessellationPipeline = true;
  
  		if (!getTessReflectionData(_tessCtlModule->getSPIRV(), pTessCtlSS->pName, _tessEvalModule->getSPIRV(), pTessEvalSS->pName, reflectData, reflectErrorLog) ) {
-@@ -818,6 +1385,58 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -818,6 +1386,58 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  		}
  	}
  
@@ -26578,7 +26688,7 @@ index 47bbd4fc..ec4ce24e 100644
  	// Tessellation - must ignore allowed bad pTessellationState pointer if not tess pipeline
  	_outputControlPointCount = reflectData.numControlPoints;
  	if (_isTessellationPipeline && pCreateInfo->pTessellationState)
-@@ -859,10 +1478,21 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -859,10 +1479,21 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  		_staticStateData.depthStencil.depthCompareFunction = mvkMTLCompareFunctionFromVkCompareOp(ds->depthCompareOp);
  		loadStencil(_staticStateData.depthStencil.frontFaceStencilData, ds->front);
  		loadStencil(_staticStateData.depthStencil.backFaceStencilData, ds->back);
@@ -26601,7 +26711,7 @@ index 47bbd4fc..ec4ce24e 100644
  	if ( !_hasValidMTLPipelineStates ) { return; }
  
  	// Blending - must ignore allowed bad pColorBlendState pointer if rasterization disabled or no color attachments
-@@ -877,8 +1507,14 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -877,8 +1508,14 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  		_vkPrimitiveTopology = pCreateInfo->pInputAssemblyState->topology;
  		primitiveRestart = pCreateInfo->pInputAssemblyState->primitiveRestartEnable;
  	}
@@ -26616,7 +26726,7 @@ index 47bbd4fc..ec4ce24e 100644
  	_staticStateData.enable.set(MVKRenderStateEnableFlag::PrimitiveRestart, primitiveRestart);
  
  #if MVK_USE_METAL_PRIVATE_API
-@@ -946,6 +1582,7 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -946,6 +1583,7 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  
  	for (uint32_t stage = kMVKShaderStageVertex; stage < std::size(_stageResources); stage++) {
  		_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::PushConstant] = _layout->getPushConstantResourceIndex(static_cast<MVKShaderStage>(stage));
@@ -26624,7 +26734,7 @@ index 47bbd4fc..ec4ce24e 100644
  	}
  }
  
-@@ -999,7 +1636,214 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -999,7 +1637,214 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  }
  
  // Either returns an existing pipeline state or compiles a new one.
@@ -26840,7 +26950,7 @@ index 47bbd4fc..ec4ce24e 100644
  																	 id<MTLRenderPipelineState>& plState) {
  	if ( !plState ) {
  		MVKRenderPipelineCompiler* plc = new MVKRenderPipelineCompiler(this);
-@@ -1010,13 +1854,162 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -1010,13 +1855,162 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  	return plState;
  }
  
@@ -27004,7 +27114,7 @@ index 47bbd4fc..ec4ce24e 100644
  		plc->destroy();
  		if ( !plState ) { _hasValidMTLPipelineStates = false; }
  	}
-@@ -1059,11 +2052,13 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -1059,11 +2053,13 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  													 VkPipelineCreationFeedback* pTessCtlFB,
  													 const VkPipelineShaderStageCreateInfo* pTessEvalSS,
  													 VkPipelineCreationFeedback* pTessEvalFB,
@@ -27021,7 +27131,7 @@ index 47bbd4fc..ec4ce24e 100644
  	_mtlTessControlStageState = nil;
  	_mtlPipelineState = nil;
  
-@@ -1100,7 +2095,78 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -1100,7 +2096,78 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  		}
  	}
  
@@ -27101,7 +27211,7 @@ index 47bbd4fc..ec4ce24e 100644
  		MTLRenderPipelineDescriptor* plDesc = newMTLRenderPipelineDescriptor(pCreateInfo, reflectData, pVertexSS, pVertexFB, pFragmentSS, pFragmentFB);	// temp retain
  		if (plDesc) {
  			auto viewMask = getRenderingCreateInfo(pCreateInfo)->viewMask;
-@@ -1119,27 +2185,35 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -1119,27 +2186,35 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  				auto count = viewCounts.cbegin();
  				adjustVertexInputForMultiview(plDesc.vertexDescriptor, pCreateInfo->pVertexInputState, *count);
  				getOrCompilePipeline(plDesc, _mtlPipelineState);
@@ -27141,7 +27251,7 @@ index 47bbd4fc..ec4ce24e 100644
  		SPIRVToMSLConversionConfiguration shaderConfig;
  		initShaderConversionConfig(shaderConfig, pCreateInfo, reflectData);
  
-@@ -1148,10 +2222,9 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -1148,10 +2223,9 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  		MTLComputePipelineDescriptor* tcPLDesc = newMTLTessControlStageDescriptor(pCreateInfo, reflectData, shaderConfig, pTessCtlSS, pTessCtlFB, pVertexSS, pTessEvalSS);					// temp retained
  		MTLRenderPipelineDescriptor* rastPLDesc = newMTLTessRasterStageDescriptor(pCreateInfo, reflectData, shaderConfig, pTessEvalSS, pTessEvalFB, pFragmentSS, pFragmentFB, pTessCtlSS);	// temp retained
  		if (vtxPLDesc && tcPLDesc && rastPLDesc) {
@@ -27155,7 +27265,7 @@ index 47bbd4fc..ec4ce24e 100644
  			}
  		} else {
  			_hasValidMTLPipelineStates = false;
-@@ -1171,32 +2244,155 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -1171,32 +2245,155 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  
  // Returns a retained MTLRenderPipelineDescriptor constructed from this instance, or nil if an error occurs.
  // It is the responsibility of the caller to release the returned descriptor.
@@ -27167,6 +27277,9 @@ index 47bbd4fc..ec4ce24e 100644
 -																				 VkPipelineCreationFeedback* pFragmentFB) {
 -	SPIRVToMSLConversionConfiguration shaderConfig;
 -	initShaderConversionConfig(shaderConfig, pCreateInfo, reflectData);
+-
+-	MTLRenderPipelineDescriptor* plDesc = [MTLRenderPipelineDescriptor new];	// retained
+-
 +#pragma mark -
 +#pragma mark MVKStageCompilePool
 +
@@ -27264,9 +27377,9 @@ index 47bbd4fc..ec4ce24e 100644
 +																				 MTLMeshRenderPipelineDescriptor* meshDesc) {
 +	SPIRVToMSLConversionConfiguration shaderConfig;
 +	initShaderConversionConfig(shaderConfig, pCreateInfo, reflectData);
- 
- 	MTLRenderPipelineDescriptor* plDesc = [MTLRenderPipelineDescriptor new];	// retained
- 
++
++	MTLRenderPipelineDescriptor* plDesc = [MTLRenderPipelineDescriptor new];	// retained
++
  	SPIRVShaderOutputs vtxOutputs;
  	std::string errorLog;
 -	if (!getShaderOutputs(_vertexModule->getSPIRV(), spv::ExecutionModelVertex, pVertexSS->pName, vtxOutputs, errorLog) ) {
@@ -27321,16 +27434,16 @@ index 47bbd4fc..ec4ce24e 100644
  	if (!addFragmentShaderToPipeline(plDesc, pCreateInfo, shaderConfig, vtxOutputs, pFragmentSS, pFragmentFB)) { return nil; }
  
  	// Output
-@@ -1205,10 +2401,377 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -1205,11 +2402,378 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  	// Metal does not allow the name of the pipeline to be changed after it has been created,
  	// and we need to create the Metal pipeline immediately to provide error feedback to app.
  	// The best we can do at this point is set the pipeline name from the layout.
 -	setMetalObjectLabel(plDesc, ((MVKPipelineLayout*)pCreateInfo->layout)->getDebugName());
 +	setMetalObjectLabel(plDesc, _layout->getDebugName());
-+
-+	return plDesc;
-+}
-+
+ 
+ 	return plDesc;
+ }
+ 
 +// Metal's vertex attributes (MVKPhysicalDevice's maxVertexInputAttributes).
 +static constexpr uint32_t kMVKMSCMaxVertexAttributes = 31;
 +
@@ -27693,14 +27806,15 @@ index 47bbd4fc..ec4ce24e 100644
 +	// and we need to create the Metal pipeline immediately to provide error feedback to app.
 +	// The best we can do at this point is set the pipeline name from the layout.
 +	setMetalObjectLabel(plDesc, _layout->getDebugName());
- 
- 	return plDesc;
- }
++
++	return plDesc;
++}
 +#endif
- 
++
  // Returns a retained MTLComputePipelineDescriptor for the vertex stage of a tessellated draw constructed from this instance, or nil if an error occurs.
  // It is the responsibility of the caller to release the returned descriptor.
-@@ -1221,21 +2784,21 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+ MTLComputePipelineDescriptor* MVKGraphicsPipeline::newMTLTessVertexStageDescriptor(const VkGraphicsPipelineCreateInfo* pCreateInfo,
+@@ -1221,21 +2785,21 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  																				   MVKMTLFunction* pVtxFunctions) {
  	MTLComputePipelineDescriptor* plDesc = [MTLComputePipelineDescriptor new];	// retained
  
@@ -27727,16 +27841,16 @@ index 47bbd4fc..ec4ce24e 100644
  
  	// Vertex input
  	plDesc.stageInputDescriptor = [MTLStageInputOutputDescriptor stageInputOutputDescriptor];
-@@ -1247,8 +2810,32 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+@@ -1247,11 +2811,35 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
  	// Metal does not allow the name of the pipeline to be changed after it has been created,
  	// and we need to create the Metal pipeline immediately to provide error feedback to app.
  	// The best we can do at this point is set the pipeline name from the layout.
 -	setMetalObjectLabel(plDesc, ((MVKPipelineLayout*)pCreateInfo->layout)->getDebugName());
 +	setMetalObjectLabel(plDesc, _layout->getDebugName());
-+
-+	return plDesc;
-+}
-+
+ 
+ 	return plDesc;
+ }
+ 
 +// The transform feedback vertex capture stage: the vertex shader runs as a compute stage that writes
 +// its outputs to the transform feedback buffers; there is no next raster stage to align interface
 +// variables with, so nextInputs stays empty.
@@ -27755,13 +27869,16 @@ index 47bbd4fc..ec4ce24e 100644
 +	plDesc.stageInputDescriptor = [MTLStageInputOutputDescriptor stageInputOutputDescriptor];
 +	if (!addVertexInputToPipeline(plDesc.stageInputDescriptor, pCreateInfo->pVertexInputState, shaderConfig)) { [plDesc release]; return nil; }
 +	plDesc.stageInputDescriptor.indexBufferIndex = _stageResources[kMVKShaderStageVertex].implicitBuffers.ids[MVKImplicitBuffer::Index];
- 
++
 +	plDesc.threadGroupSizeIsMultipleOfThreadExecutionWidth = YES;
 +	setMetalObjectLabel(plDesc, _layout->getDebugName());
- 	return plDesc;
- }
- 
-@@ -1311,11 +2898,11 @@ static MTLVertexFormat mvkAdjustFormatVectorToSize(MTLVertexFormat format, uint3
++	return plDesc;
++}
++
+ // Returns how wide a stage interface variable is, for matching the interface of an adjoining stage.
+ // The width is taken from the base type rather than from a Vulkan format, because a format describes
+ // how many bits a color component occupies, and so reports a 16-bit float as a float. An interface
+@@ -1311,11 +2899,11 @@ static MTLVertexFormat mvkAdjustFormatVectorToSize(MTLVertexFormat format, uint3
  	SPIRVShaderOutputs vtxOutputs;
  	SPIRVShaderInputs teInputs;
  	std::string errorLog;
@@ -27775,7 +27892,7 @@ index 47bbd4fc..ec4ce24e 100644
  		setConfigurationResult(reportError(VK_ERROR_INITIALIZATION_FAILED, "Failed to get tessellation evaluation inputs: %s", errorLog.c_str()));
  		return nil;
  	}
-@@ -1335,7 +2922,7 @@ static MTLVertexFormat mvkAdjustFormatVectorToSize(MTLVertexFormat format, uint3
+@@ -1335,7 +2923,7 @@ static MTLVertexFormat mvkAdjustFormatVectorToSize(MTLVertexFormat format, uint3
  	// Metal does not allow the name of the pipeline to be changed after it has been created,
  	// and we need to create the Metal pipeline immediately to provide error feedback to app.
  	// The best we can do at this point is set the pipeline name from the layout.
@@ -27784,7 +27901,7 @@ index 47bbd4fc..ec4ce24e 100644
  
  	return plDesc;
  }
-@@ -1355,11 +2942,11 @@ static MTLVertexFormat mvkAdjustFormatVectorToSize(MTLVertexFormat format, uint3
+@@ -1355,11 +2943,11 @@ static MTLVertexFormat mvkAdjustFormatVectorToSize(MTLVertexFormat format, uint3
  	SPIRVShaderOutputs tcOutputs, teOutputs;
  	SPIRVShaderInputs teInputs;
  	std::string errorLog;
@@ -27798,7 +27915,7 @@ index 47bbd4fc..ec4ce24e 100644
  		setConfigurationResult(reportError(VK_ERROR_INITIALIZATION_FAILED, "Failed to get tessellation evaluation outputs: %s", errorLog.c_str()));
  		return nil;
  	}
-@@ -1394,6 +2981,10 @@ static MTLVertexFormat mvkAdjustFormatVectorToSize(MTLVertexFormat format, uint3
+@@ -1394,6 +2982,10 @@ static MTLVertexFormat mvkAdjustFormatVectorToSize(MTLVertexFormat format, uint3
  		case MVKImplicitBuffer::ViewRange:      return "view range";
  		case MVKImplicitBuffer::EmulatedReversedDepthViewport: return "emulated reversed-depth viewport";
  		case MVKImplicitBuffer::DepthClip:      return "depth clip state";
@@ -27809,7 +27926,7 @@ index 47bbd4fc..ec4ce24e 100644
  		case MVKImplicitBuffer::IndirectParams: return "indirect parameter";
  		case MVKImplicitBuffer::Output:         return "per-vertex output";
  		case MVKImplicitBuffer::PatchOutput:    return "per-patch output";
-@@ -1401,6 +2992,7 @@ static MTLVertexFormat mvkAdjustFormatVectorToSize(MTLVertexFormat format, uint3
+@@ -1401,6 +2993,7 @@ static MTLVertexFormat mvkAdjustFormatVectorToSize(MTLVertexFormat format, uint3
  		case MVKImplicitBuffer::Index:          return "index";
  		case MVKImplicitBuffer::DispatchBase:   return "dispatch base";
  		case MVKImplicitBuffer::DrawId:         return "draw ID";
@@ -27817,7 +27934,7 @@ index 47bbd4fc..ec4ce24e 100644
  		case MVKImplicitBuffer::Count:          break;
  	}
  	assert(0);
-@@ -1408,7 +3000,8 @@ static MTLVertexFormat mvkAdjustFormatVectorToSize(MTLVertexFormat format, uint3
+@@ -1408,7 +3001,8 @@ static MTLVertexFormat mvkAdjustFormatVectorToSize(MTLVertexFormat format, uint3
  }
  
  static bool verifyImplicitBuffers(MVKImplicitBufferBindings& buffers, const char* stageName, uint32_t limit, MVKPipeline* pipeline) {
@@ -27827,7 +27944,7 @@ index 47bbd4fc..ec4ce24e 100644
  	for (MVKImplicitBuffer needed : buffers.needed.removingAll(ignored)) {
  		if (buffers.ids[needed] < limit) {
  			pipeline->setConfigurationResult(pipeline->reportError(VK_ERROR_INITIALIZATION_FAILED, "%s shader requires %s buffer, but there is no free slot to pass it.", stageName, getImplicitBufferName(needed)));
-@@ -1418,10 +3011,93 @@ static bool verifyImplicitBuffers(MVKImplicitBufferBindings& buffers, const char
+@@ -1418,10 +3012,93 @@ static bool verifyImplicitBuffers(MVKImplicitBufferBindings& buffers, const char
  	return true;
  }
  
@@ -27922,7 +28039,7 @@ index 47bbd4fc..ec4ce24e 100644
  }
  
  static void setEmulatedReversedDepthViewportConfig(SPIRVToMSLConversionConfiguration& shaderConfig, const MVKOnePerEnumEntry<uint8_t, MVKImplicitBuffer>& implicit, bool enable) {
-@@ -1458,44 +3134,412 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -1458,44 +3135,412 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	return ::verifyImplicitBuffers(_stageResources[stage].implicitBuffers, stageNames[stage], _descriptorBufferCounts.stages[stage], this);
  }
  
@@ -28349,7 +28466,7 @@ index 47bbd4fc..ec4ce24e 100644
  // Adds a vertex shader compiled as a compute kernel to the pipeline description.
  bool MVKGraphicsPipeline::addVertexShaderToPipeline(MTLComputePipelineDescriptor* plDesc,
  													const VkGraphicsPipelineCreateInfo* pCreateInfo,
-@@ -1507,12 +3551,32 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -1507,12 +3552,32 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	const auto& implicit = _stageResources[kMVKShaderStageVertex].implicitBuffers.ids;
  	shaderConfig.options.entryPointStage = spv::ExecutionModelVertex;
  	shaderConfig.options.entryPointName = pVertexSS->pName;
@@ -28384,7 +28501,7 @@ index 47bbd4fc..ec4ce24e 100644
  	shaderConfig.options.mslOptions.disable_rasterization = true;
  	setEmulatedReversedDepthViewportConfig(shaderConfig, implicit, false);
  	setDepthClipConfig(shaderConfig, implicit, false);
-@@ -1553,7 +3617,8 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -1553,7 +3618,8 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	const auto& implicit = _stageResources[kMVKShaderStageTessCtl].implicitBuffers.ids;
  	shaderConfig.options.entryPointStage = spv::ExecutionModelTessellationControl;
  	shaderConfig.options.entryPointName = pTessCtlSS->pName;
@@ -28394,7 +28511,7 @@ index 47bbd4fc..ec4ce24e 100644
  	shaderConfig.options.mslOptions.indirect_params_buffer_index = implicit[MVKImplicitBuffer::IndirectParams];
  	shaderConfig.options.mslOptions.shader_input_buffer_index = getMetalBufferIndexForVertexAttributeBinding(kMVKTessCtlInputBufferBinding);
  	shaderConfig.options.mslOptions.shader_output_buffer_index = implicit[MVKImplicitBuffer::Output];
-@@ -1593,7 +3658,8 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -1593,7 +3659,8 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	const auto& implicit = _stageResources[kMVKShaderStageTessEval].implicitBuffers.ids;
  	shaderConfig.options.entryPointStage = spv::ExecutionModelTessellationEvaluation;
  	shaderConfig.options.entryPointName = pTessEvalSS->pName;
@@ -28404,7 +28521,7 @@ index 47bbd4fc..ec4ce24e 100644
  	shaderConfig.options.mslOptions.shader_input_buffer_index = getMetalBufferIndexForVertexAttributeBinding(kMVKTessEvalInputBufferBinding);
  	shaderConfig.options.mslOptions.shader_patch_input_buffer_index = getMetalBufferIndexForVertexAttributeBinding(kMVKTessEvalPatchInputBufferBinding);
  	shaderConfig.options.mslOptions.shader_tess_factor_buffer_index = getMetalBufferIndexForVertexAttributeBinding(kMVKTessEvalLevelBufferBinding);
-@@ -1622,50 +3688,66 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -1622,50 +3689,66 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	return verifyImplicitBuffers(kMVKShaderStageTessEval);
  }
  
@@ -28509,7 +28626,7 @@ index 47bbd4fc..ec4ce24e 100644
  
  		MVKMTLFunction func = getMTLFunction(shaderConfig, pFragmentSS, pFragmentFB, _fragmentModule, "Fragment");
  		id<MTLFunction> mtlFunc = func.getMTLFunction();
-@@ -1679,6 +3761,7 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -1679,6 +3762,7 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	return verifyImplicitBuffers(kMVKShaderStageFragment);
  }
  
@@ -28517,7 +28634,7 @@ index 47bbd4fc..ec4ce24e 100644
  template<class T>
  bool MVKGraphicsPipeline::addVertexInputToPipeline(T* inputDesc,
  												   const VkPipelineVertexInputStateCreateInfo* pVI,
-@@ -1722,7 +3805,8 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -1722,7 +3806,8 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  				vbDesc.stepRate = 0;
  			} else {
  				vbDesc.stride = isVtxStrideStatic ? pVKVB->stride : MTLBufferLayoutStrideDynamic;
@@ -28527,7 +28644,7 @@ index 47bbd4fc..ec4ce24e 100644
  				vbDesc.stepRate = 1;
  			}
          }
-@@ -1914,11 +3998,14 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -1914,11 +3999,14 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	plDesc.tessellationPartitionMode = mvkMTLTessellationPartitionModeFromSpvExecutionMode(reflectData.partitionMode);
  }
  
@@ -28547,7 +28664,7 @@ index 47bbd4fc..ec4ce24e 100644
  
  	const VkPipelineRenderingCreateInfo* pRendInfo = getRenderingCreateInfo(pCreateInfo);
  
-@@ -1953,19 +4040,14 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -1953,19 +4041,14 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
              // bits, but some applications will not bother to check. We can just
              // skip and log a warning in this case to avoid crashing.
              if (mtlPixFmt && supportsBlend) {
@@ -28569,7 +28686,7 @@ index 47bbd4fc..ec4ce24e 100644
              } else if (mtlPixFmt && !supportsBlend && pCA->blendEnable) {
                  reportWarning(VK_ERROR_FEATURE_NOT_PRESENT, "Blending is enabled for attachment with format %s, which does not support it.", getPixelFormats()->getName(attachFmt));
              }
-@@ -2029,6 +4111,7 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2029,6 +4112,7 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	auto& mtlFeats = getMetalFeatures();
  	auto& mvkCfg = getMVKConfig();
      shaderConfig.options.mslOptions.msl_version = mtlFeats.mslVersion;
@@ -28577,7 +28694,7 @@ index 47bbd4fc..ec4ce24e 100644
      shaderConfig.options.mslOptions.texel_buffer_texture_width = mtlFeats.maxTextureDimension;
      shaderConfig.options.mslOptions.r32ui_linear_texture_alignment = (uint32_t)_device->getVkFormatTexelBufferAlignment(VK_FORMAT_R32_UINT, this);
      shaderConfig.options.mslOptions.swizzle_texture_samples = !mtlFeats.nativeTextureSwizzle;
-@@ -2040,15 +4123,29 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2040,15 +4124,29 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	shaderConfig.options.mslOptions.pad_argument_buffer_resources = useMetalArgBuff;
  	shaderConfig.options.mslOptions.argument_buffers_tier = (SPIRV_CROSS_NAMESPACE::CompilerMSL::Options::ArgumentBuffersTier)getMetalFeatures().argumentBuffersTier;
  	shaderConfig.options.mslOptions.agx_manual_cube_grad_fixup = mtlFeats.needsCubeGradWorkaround;
@@ -28608,7 +28725,7 @@ index 47bbd4fc..ec4ce24e 100644
  	for (uint32_t i = 0; i < std::size(_stageResources); i++) {
  		MVKShaderStage stage = (MVKShaderStage)i;
  		_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::DynamicOffset]  = getImplicitBufferIndex(stage, 0);
-@@ -2057,13 +4154,18 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2057,13 +4155,18 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  		_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::Output]         = getImplicitBufferIndex(stage, 4);
  		_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::EmulatedReversedDepthViewport] = getImplicitBufferIndex(stage, 7);
  		_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::DepthClip]       = getImplicitBufferIndex(stage, 8);
@@ -28631,7 +28748,7 @@ index 47bbd4fc..ec4ce24e 100644
  				_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::Index]     = extra;
  				_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::DrawId]    = getImplicitBufferIndex(stage, 5);
  				break;
-@@ -2074,9 +4176,14 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2074,9 +4177,14 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  				_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::PatchOutput]    = getImplicitBufferIndex(stage, 5);
  				_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::TessLevel]      = getImplicitBufferIndex(stage, 6);
  				_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::IndirectParams] = extra;
@@ -28646,7 +28763,7 @@ index 47bbd4fc..ec4ce24e 100644
  				break;
  			default:
  				break;
-@@ -2093,11 +4200,36 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2093,11 +4201,36 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	// Must ignore allowed bad pMultisampleState pointer if rasterization disabled
  	bool hasA2C = _isRasterizing && pCreateInfo->pMultisampleState && pCreateInfo->pMultisampleState->alphaToCoverageEnable;
  	shaderConfig.options.mslOptions.enable_frag_output_mask = hasA2C ? 1 : 0;
@@ -28683,7 +28800,7 @@ index 47bbd4fc..ec4ce24e 100644
  		}
  	}
  
-@@ -2113,6 +4245,7 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2113,6 +4246,7 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
      shaderConfig.options.mslOptions.tess_domain_origin_lower_left = pTessDomainOriginState && pTessDomainOriginState->domainOrigin == VK_TESSELLATION_DOMAIN_ORIGIN_LOWER_LEFT;
      shaderConfig.options.mslOptions.multiview = mvkIsMultiview(pRendInfo->viewMask);
      shaderConfig.options.mslOptions.multiview_layered_rendering = getPhysicalDevice()->canUseInstancingForMultiview();
@@ -28691,7 +28808,7 @@ index 47bbd4fc..ec4ce24e 100644
      shaderConfig.options.mslOptions.view_index_from_device_index = mvkAreAllFlagsEnabled(_flags, VK_PIPELINE_CREATE_2_VIEW_INDEX_FROM_DEVICE_INDEX_BIT);
  	shaderConfig.options.mslOptions.replace_recursive_inputs = mvkOSVersionIsAtLeast(14.0, 17.0, 1.0);
  #if MVK_MACOS
-@@ -2130,6 +4263,16 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2130,6 +4264,16 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	return getMetalBufferIndexForVertexAttributeBinding(_reservedVertexAttributeBufferCount.stages[stage] + bufferIndexOffset);
  }
  
@@ -28708,7 +28825,7 @@ index 47bbd4fc..ec4ce24e 100644
  // Set the number of vertex attribute buffers consumed by this pipeline at each stage.
  // Any implicit buffers needed by this pipeline will be assigned indexes below the range
  // defined by this count below the max number of Metal buffer bindings per stage.
-@@ -2137,6 +4280,10 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2137,6 +4281,10 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  void MVKGraphicsPipeline::initReservedVertexAttributeBufferCount(const VkGraphicsPipelineCreateInfo* pCreateInfo) {
  	int32_t maxBinding = -1;
  	uint32_t xltdBuffCnt = 0;
@@ -28719,7 +28836,7 @@ index 47bbd4fc..ec4ce24e 100644
  
  	const VkPipelineVertexInputStateCreateInfo* pVI = pCreateInfo->pVertexInputState;
  	uint32_t vaCnt = pVI->vertexAttributeDescriptionCount;
-@@ -2156,7 +4303,7 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2156,7 +4304,7 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  			if (pVKVA->binding == pVKVB->binding) {
  				uint32_t attrSize = getPixelFormats()->getBytesPerBlock(pVKVA->format);
  				uint32_t vaOffset = pVKVA->offset;
@@ -28728,7 +28845,7 @@ index 47bbd4fc..ec4ce24e 100644
  					xltdBuffCnt++;
  				}
  			}
-@@ -2166,7 +4313,12 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2166,7 +4314,12 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	// The number of reserved bindings we need for the vertex stage is determined from the largest vertex
  	// attribute binding number, plus any synthetic buffer bindings created to support translated offsets.
  	mvkClear<uint32_t>(_reservedVertexAttributeBufferCount.stages, kMVKShaderStageCount);
@@ -28742,7 +28859,7 @@ index 47bbd4fc..ec4ce24e 100644
  	_reservedVertexAttributeBufferCount.stages[kMVKShaderStageTessCtl] = kMVKTessCtlNumReservedBuffers;
  	_reservedVertexAttributeBufferCount.stages[kMVKShaderStageTessEval] = kMVKTessEvalNumReservedBuffers;
  }
-@@ -2177,12 +4329,45 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2177,12 +4330,45 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
      // Set the shader conversion config vertex attribute information
      shaderConfig.shaderInputs.clear();
      uint32_t vaCnt = pCreateInfo->pVertexInputState->vertexAttributeDescriptionCount;
@@ -28788,7 +28905,7 @@ index 47bbd4fc..ec4ce24e 100644
          si.binding = pVKVA->binding;
  
          // Metal can't do signedness conversions on vertex buffers (rdar://45922847). If the shader
-@@ -2212,11 +4397,6 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2212,11 +4398,6 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
              default:
                  break;
              }
@@ -28800,7 +28917,7 @@ index 47bbd4fc..ec4ce24e 100644
          }
  
          shaderConfig.shaderInputs.push_back(si);
-@@ -2259,6 +4439,9 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2259,6 +4440,9 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  		sisv.component = so.component;
          sisv.builtin = so.builtin;
          sisv.vecsize = so.vecWidth;
@@ -28810,7 +28927,7 @@ index 47bbd4fc..ec4ce24e 100644
  		sisv.rate = so.perPatch ? MSL_SHADER_VARIABLE_RATE_PER_PATCH : MSL_SHADER_VARIABLE_RATE_PER_VERTEX;
  
  		sisv.format = mvkInterfaceFormatFromBaseType(so.baseType);
-@@ -2306,11 +4489,14 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2306,11 +4490,14 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  												   const VkPipelineShaderStageCreateInfo* pShaderStage,
  												   VkPipelineCreationFeedback* pStageFB,
  												   MVKShaderModule* pShaderModule,
@@ -28827,7 +28944,7 @@ index 47bbd4fc..ec4ce24e 100644
  	if ( !func.getMTLFunction() ) {
  		if (shouldFailOnPipelineCompileRequired()) {
  			setConfigurationResult(VK_PIPELINE_COMPILE_REQUIRED);
-@@ -2322,13 +4508,24 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2322,13 +4509,24 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  }
  
  MVKGraphicsPipeline::~MVKGraphicsPipeline() {
@@ -28855,7 +28972,7 @@ index 47bbd4fc..ec4ce24e 100644
  		if (_ownsTessCtlModule) delete _tessCtlModule;
  		if (_ownsTessEvalModule) delete _tessEvalModule;
  		if (_ownsFragmentModule) delete _fragmentModule;
-@@ -2343,12 +4540,44 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2343,12 +4541,44 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  									   MVKPipelineCache* pipelineCache,
  									   MVKPipeline* parent,
  									   const VkComputePipelineCreateInfo* pCreateInfo) :
@@ -28870,7 +28987,8 @@ index 47bbd4fc..ec4ce24e 100644
 +					   0,
 +					   spv::ExecutionModelGLCompute,
 +					   mvkAreAllFlagsEnabled(getPipelineCreateFlags(pCreateInfo), VK_PIPELINE_CREATE_2_DISPATCH_BASE_BIT)) {}
-+
+ 
+-	_allowsDispatchBase = mvkAreAllFlagsEnabled(_flags, VK_PIPELINE_CREATE_2_DISPATCH_BASE_BIT);
 +MVKComputePipeline::MVKComputePipeline(MVKDevice* device,
 +									   MVKPipelineCache* pipelineCache,
 +									   MVKPipeline* parent,
@@ -28882,8 +29000,7 @@ index 47bbd4fc..ec4ce24e 100644
 +	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::PushConstant] = _layout->getPushConstantResourceIndex(kMVKShaderStageCompute);
 +	mvkSetDescriptorHeapImplicitBuffers(_stageResources.implicitBuffers, _layout, kMVKShaderStageCompute);
 +}
- 
--	_allowsDispatchBase = mvkAreAllFlagsEnabled(_flags, VK_PIPELINE_CREATE_2_DISPATCH_BASE_BIT);
++
 +MVKComputePipeline::MVKComputePipeline(MVKDevice* device,
 +									   MVKPipelineCache* pipelineCache,
 +									   MVKPipeline* parent,
@@ -28903,54 +29020,52 @@ index 47bbd4fc..ec4ce24e 100644
  		switch (next->sType) {
  			case VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO:
  				pFeedbackInfo = (VkPipelineCreationFeedbackCreateInfo*)next;
-@@ -2358,8 +4587,6 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2358,140 +4588,1049 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  		}
  	}
  
 -	warnIfUnsupportedRobustnessEnabled(this, pCreateInfo);
--
- 	// Initialize feedback. The VALID bit must be initialized, either set or cleared.
- 	// We'll set the VALID bit on the stage feedback when we compile it.
- 	VkPipelineCreationFeedback* pPipelineFB = nullptr;
-@@ -2374,12 +4601,14 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
- 			pFeedbackInfo->pPipelineStageCreationFeedbacks[i].flags = 0;
- 			pFeedbackInfo->pPipelineStageCreationFeedbacks[i].duration = 0;
- 		}
--		pStageFB = &pFeedbackInfo->pPipelineStageCreationFeedbacks[0];
++	// Initialize feedback. The VALID bit must be initialized, either set or cleared.
++	// We'll set the VALID bit on the stage feedback when we compile it.
++	VkPipelineCreationFeedback* pPipelineFB = nullptr;
++	VkPipelineCreationFeedback* pStageFB = nullptr;
++	uint64_t pipelineStart = 0;
++	if (pFeedbackInfo) {
++		pPipelineFB = pFeedbackInfo->pPipelineCreationFeedback;
++		// n.b. Do *NOT* use mvkClear().
++		pPipelineFB->flags = 0;
++		pPipelineFB->duration = 0;
++		for (uint32_t i = 0; i < pFeedbackInfo->pipelineStageCreationFeedbackCount; ++i) {
++			pFeedbackInfo->pPipelineStageCreationFeedbacks[i].flags = 0;
++			pFeedbackInfo->pPipelineStageCreationFeedbacks[i].duration = 0;
++		}
 +		if (stageFeedbackIndex < pFeedbackInfo->pipelineStageCreationFeedbackCount) {
 +			pStageFB = &pFeedbackInfo->pPipelineStageCreationFeedbacks[stageFeedbackIndex];
 +		}
- 		pipelineStart = mvkGetTimestamp();
- 	}
- 
--	MVKMTLFunction func = getMTLFunction(pCreateInfo, pStageFB);
--	_mtlThreadgroupSize = func.threadGroupSize;
++		pipelineStart = mvkGetTimestamp();
++	}
++
 +	MVKMTLFunction func = getMTLFunction(pStage, executionModel, pStageFB);
 +	_mtlThreadgroupSize = executionModel == spv::ExecutionModelRayGenerationKHR ? MTLSizeMake(1, 1, 1) : func.threadGroupSize;
- 	_mtlPipelineState = nil;
- 
- 	id<MTLFunction> mtlFunc = func.getMTLFunction();
-@@ -2387,19 +4616,31 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
- 		MTLComputePipelineDescriptor* plDesc = [MTLComputePipelineDescriptor new];	// temp retain
- 		plDesc.computeFunction = mtlFunc;
- 		plDesc.maxTotalThreadsPerThreadgroup = _mtlThreadgroupSize.width * _mtlThreadgroupSize.height * _mtlThreadgroupSize.depth;
--		plDesc.threadGroupSizeIsMultipleOfThreadExecutionWidth = mvkIsAnyFlagEnabled(pCreateInfo->stage.flags, VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT);
++	_mtlPipelineState = nil;
++
++	id<MTLFunction> mtlFunc = func.getMTLFunction();
++	if (mtlFunc) {
++		MTLComputePipelineDescriptor* plDesc = [MTLComputePipelineDescriptor new];	// temp retain
++		plDesc.computeFunction = mtlFunc;
++		plDesc.maxTotalThreadsPerThreadgroup = _mtlThreadgroupSize.width * _mtlThreadgroupSize.height * _mtlThreadgroupSize.depth;
 +		// Compute dispatches are whole threadgroups (dispatchThreadgroups), so a group of a multiple of the SIMD width
 +		// (32 on Apple GPUs) is one too, which lets Metal leave out the code for partial SIMD groups.
 +		NSUInteger groupThreads = plDesc.maxTotalThreadsPerThreadgroup;
 +		plDesc.threadGroupSizeIsMultipleOfThreadExecutionWidth =
 +			mvkIsAnyFlagEnabled(pStage->flags, VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT) ||
 +			(executionModel == spv::ExecutionModelGLCompute && groupThreads && groupThreads % 32 == 0);
- 
- 		// Metal does not allow the name of the pipeline to be changed after it has been created,
- 		// and we need to create the Metal pipeline immediately to provide error feedback to app.
- 		// The best we can do at this point is set the pipeline name from the layout.
--		setMetalObjectLabel(plDesc, ((MVKPipelineLayout*)pCreateInfo->layout)->getDebugName());
++
++		// Metal does not allow the name of the pipeline to be changed after it has been created,
++		// and we need to create the Metal pipeline immediately to provide error feedback to app.
++		// The best we can do at this point is set the pipeline name from the layout.
 +		setMetalObjectLabel(plDesc, layout->getDebugName());
- 
--		MVKComputePipelineCompiler* plc = new MVKComputePipelineCompiler(this);
--		_mtlPipelineState = plc->newMTLComputePipelineState(plDesc);	// retained
--		plc->destroy();
++
 +		if (MVKPipelineCompileTask::isEnabled() && executionModel == spv::ExecutionModelGLCompute) {
 +			// Compiled by Metal meanwhile: the destructor and what uses the state wait for it.
 +			_compileTask = std::make_shared<MVKPipelineCompileTask>();
@@ -28963,26 +29078,21 @@ index 47bbd4fc..ec4ce24e 100644
 +			if ( !_mtlPipelineState ) { _hasValidMTLPipelineStates = false; }
 +		}
 +		_mtlIndirectDescriptor = [plDesc copy];										// retained
- 		[plDesc release];															// temp release
--
--		if ( !_mtlPipelineState ) { _hasValidMTLPipelineStates = false; }
- 	} else {
- 		_hasValidMTLPipelineStates = false;
- 	}
-@@ -2409,26 +4650,45 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
- 	}
- 
- 	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::PushConstant] = _layout->getPushConstantResourceIndex(kMVKShaderStageCompute);
++		[plDesc release];															// temp release
++	} else {
++		_hasValidMTLPipelineStates = false;
++	}
++	if (pPipelineFB) {
++		if (_hasValidMTLPipelineStates) { mvkEnableFlags(pPipelineFB->flags, VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT); }
++		pPipelineFB->duration = mvkGetElapsedNanoseconds(pipelineStart);
++	}
++
++	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::PushConstant] = _layout->getPushConstantResourceIndex(kMVKShaderStageCompute);
 +	mvkSetDescriptorHeapImplicitBuffers(_stageResources.implicitBuffers, _layout, kMVKShaderStageCompute);
- 	verifyImplicitBuffers(_stageResources.implicitBuffers, "Compute", _descriptorBufferCounts.stages[kMVKShaderStageCompute], this);
- }
- 
- // Returns a MTLFunction to use when creating the MTLComputePipelineState.
--MVKMTLFunction MVKComputePipeline::getMTLFunction(const VkComputePipelineCreateInfo* pCreateInfo,
--												  VkPipelineCreationFeedback* pStageFB) {
--
--    const VkPipelineShaderStageCreateInfo* pSS = &pCreateInfo->stage;
--    if ( !mvkAreAllFlagsEnabled(pSS->stage, VK_SHADER_STAGE_COMPUTE_BIT) ) { return MVKMTLFunctionNull; }
++	verifyImplicitBuffers(_stageResources.implicitBuffers, "Compute", _descriptorBufferCounts.stages[kMVKShaderStageCompute], this);
++}
++
++// Returns a MTLFunction to use when creating the MTLComputePipelineState.
 +MVKMTLFunction MVKComputePipeline::getMTLFunction(const VkPipelineShaderStageCreateInfo* pSS,
 +											  spv::ExecutionModel executionModel,
 +											  VkPipelineCreationFeedback* pStageFB,
@@ -29004,30 +29114,40 @@ index 47bbd4fc..ec4ce24e 100644
 +	if (pSS->stage != expectedStage) {
 +		return MVKMTLFunctionNull;
 +	}
- 
- 	_module = getOrCreateShaderModule(_device, pSS, _ownsModule);
++
++	_module = getOrCreateShaderModule(_device, pSS, _ownsModule);
 +	if (_module && _module->isMSC()) { return getMSCFunction(executionModel); }
- 
- 	warnIfUnsupportedRobustnessEnabled(this, pSS);
- 
- 	auto& mtlFeats = getMetalFeatures();
- 	auto& mvkCfg = getMVKConfig();
-     SPIRVToMSLConversionConfiguration shaderConfig;
--	shaderConfig.options.entryPointName = pCreateInfo->stage.pName;
--	shaderConfig.options.entryPointStage = spv::ExecutionModelGLCompute;
++
++	warnIfUnsupportedRobustnessEnabled(this, pSS);
++
++	auto& mtlFeats = getMetalFeatures();
++	auto& mvkCfg = getMVKConfig();
++    SPIRVToMSLConversionConfiguration shaderConfig;
 +	shaderConfig.options.entryPointName = pSS->pName;
 +	shaderConfig.options.entryPointStage = executionModel;
-     shaderConfig.options.mslOptions.msl_version = mtlFeats.mslVersion;
++    shaderConfig.options.mslOptions.msl_version = mtlFeats.mslVersion;
 +    shaderConfig.options.mslOptions.per_vertex_vertex_value = getDevice()->getPhysicalDevice()->vertexValuesWork();
-     shaderConfig.options.mslOptions.texel_buffer_texture_width = mtlFeats.maxTextureDimension;
-     shaderConfig.options.mslOptions.r32ui_linear_texture_alignment = (uint32_t)_device->getVkFormatTexelBufferAlignment(VK_FORMAT_R32_UINT, this);
-     shaderConfig.options.mslOptions.swizzle_texture_samples = !mtlFeats.nativeTextureSwizzle;
-@@ -2450,8 +4710,21 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
-     shaderConfig.options.mslOptions.ios_use_simdgroup_functions = !!mtlFeats.simdPermute;
- #endif
- 
--	MVKPipelineLayout* layout = (MVKPipelineLayout*)pCreateInfo->layout;
--	layout->populateShaderConversionConfig(shaderConfig);
++    shaderConfig.options.mslOptions.texel_buffer_texture_width = mtlFeats.maxTextureDimension;
++    shaderConfig.options.mslOptions.r32ui_linear_texture_alignment = (uint32_t)_device->getVkFormatTexelBufferAlignment(VK_FORMAT_R32_UINT, this);
++    shaderConfig.options.mslOptions.swizzle_texture_samples = !mtlFeats.nativeTextureSwizzle;
++	shaderConfig.options.mslOptions.texture_buffer_native = true;
++	shaderConfig.options.mslOptions.dispatch_base = _allowsDispatchBase;
++	shaderConfig.options.mslOptions.texture_1D_as_2D = mvkCfg.texture1DAs2D;
++    shaderConfig.options.mslOptions.fixed_subgroup_size = mvkIsAnyFlagEnabled(pSS->flags, VK_PIPELINE_SHADER_STAGE_CREATE_ALLOW_VARYING_SUBGROUP_SIZE_BIT) ? 0 : mtlFeats.maxSubgroupSize;
++
++	bool useMetalArgBuff = isUsingMetalArgumentBuffers();
++	shaderConfig.options.mslOptions.argument_buffers = useMetalArgBuff;
++	shaderConfig.options.mslOptions.force_active_argument_buffer_resources = false;
++	shaderConfig.options.mslOptions.pad_argument_buffer_resources = useMetalArgBuff;
++	shaderConfig.options.mslOptions.argument_buffers_tier = (SPIRV_CROSS_NAMESPACE::CompilerMSL::Options::ArgumentBuffersTier)getMetalFeatures().argumentBuffersTier;
++
++#if MVK_MACOS
++    shaderConfig.options.mslOptions.emulate_subgroups = !mtlFeats.simdPermute;
++#else
++    shaderConfig.options.mslOptions.emulate_subgroups = !mtlFeats.quadPermute;
++    shaderConfig.options.mslOptions.ios_use_simdgroup_functions = !!mtlFeats.simdPermute;
++#endif
++
 +	MVKPipelineLayout* layout = _layout;
 +	MVKDescriptorSetLayout* rayTracingPushLayout = executionModel == spv::ExecutionModelGLCompute
 +		? nullptr : layout->getRayTracingPushDescriptorLayout();
@@ -29043,13 +29163,15 @@ index 47bbd4fc..ec4ce24e 100644
 +			if (binding.stage == spv::ExecutionModelGLCompute) { binding.stage = executionModel; }
 +		}
 +	}
- 
- 	// Set implicit buffer indices
- 	// FIXME: Many of these are optional. We shouldn't set the ones that aren't
-@@ -2461,12 +4734,55 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
- 	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::BufferSize]    = getImplicitBufferIndex(1);
- 	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::Swizzle]       = getImplicitBufferIndex(2);
- 	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::DispatchBase]  = getImplicitBufferIndex(3);
++
++	// Set implicit buffer indices
++	// FIXME: Many of these are optional. We shouldn't set the ones that aren't
++	// present--or at least, we should move the ones that are down to avoid running over
++	// the limit of available buffers. But we can't know that until we compile the shaders.
++	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::DynamicOffset] = getImplicitBufferIndex(0);
++	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::BufferSize]    = getImplicitBufferIndex(1);
++	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::Swizzle]       = getImplicitBufferIndex(2);
++	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::DispatchBase]  = getImplicitBufferIndex(3);
 +	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::Atomic64Locks] = getImplicitBufferIndex(kMVKAtomic64LockBufferOffset);
 +	bool enableASAddresses = needsAccelerationStructureAddresses(
 +		getMetalFeatures().accelerationStructures, _layout, pSS);
@@ -29057,11 +29179,10 @@ index 47bbd4fc..ec4ce24e 100644
 +		_stageResources.implicitBuffers.ids[MVKImplicitBuffer::AccelerationStructureAddressTable] =
 +			getImplicitBufferIndex(kMVKRayTracingAccelerationStructureAddressTableBufferOffset);
 +	}
- 
--	addCommonImplicitBuffersToShaderConfig(shaderConfig, _stageResources.implicitBuffers.ids);
++
 +	addCommonImplicitBuffersToShaderConfig(shaderConfig, _stageResources.implicitBuffers.ids,
 +										   enableASAddresses);
- 	shaderConfig.options.mslOptions.indirect_params_buffer_index = _stageResources.implicitBuffers.ids[MVKImplicitBuffer::DispatchBase];
++	shaderConfig.options.mslOptions.indirect_params_buffer_index = _stageResources.implicitBuffers.ids[MVKImplicitBuffer::DispatchBase];
 +	bool visibleRayStage = executionModel >= spv::ExecutionModelRayGenerationKHR &&
 +		executionModel <= spv::ExecutionModelCallableKHR;
 +#if MVK_SPIRV_CROSS_RT_PIPELINE
@@ -29096,20 +29217,18 @@ index 47bbd4fc..ec4ce24e 100644
 +		}
 +	}
 +#endif
- 	shaderConfig.options.mslOptions.replace_recursive_inputs = mvkOSVersionIsAtLeast(14.0, 17.0, 1.0);
- 
--    MVKMTLFunction func = _module->getMTLFunction(&shaderConfig, pSS->pSpecializationInfo, this, pStageFB);
++	shaderConfig.options.mslOptions.replace_recursive_inputs = mvkOSVersionIsAtLeast(14.0, 17.0, 1.0);
++
 +	setDescriptorHeapShaderConfig(shaderConfig, pSS);
 +    MVKMTLFunction func = _module->getMTLFunction(&shaderConfig, pSS->pSpecializationInfo, this, pStageFB, false);
- 	if ( !func.getMTLFunction() ) {
- 		if (shouldFailOnPipelineCompileRequired()) {
- 			setConfigurationResult(VK_PIPELINE_COMPILE_REQUIRED);
-@@ -2475,24 +4791,840 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
- 		}
- 	}
- 	auto& funcRslts = func.shaderConversionResults;
--	populateResourceUsage(_stageResources, shaderConfig, funcRslts, spv::ExecutionModelGLCompute);
--	_layout->populateBindOperations(_stageResources.bindScript, shaderConfig, spv::ExecutionModelGLCompute);
++	if ( !func.getMTLFunction() ) {
++		if (shouldFailOnPipelineCompileRequired()) {
++			setConfigurationResult(VK_PIPELINE_COMPILE_REQUIRED);
++		} else {
++			setConfigurationResult(reportError(VK_ERROR_INITIALIZATION_FAILED, "Compute shader function could not be compiled into pipeline. See previous logged error."));
++		}
++	}
++	auto& funcRslts = func.shaderConversionResults;
 +	bool unsupportedVisibleResources = visibleRayStage &&
 +		std::any_of(shaderConfig.resourceBindings.begin(), shaderConfig.resourceBindings.end(),
 +						 [executionModel, layout, rayTracingPushLayout](const auto& binding) {
@@ -29136,7 +29255,7 @@ index 47bbd4fc..ec4ce24e 100644
 +
 +	return func;
 +}
- 
++
 +// Returns the function of a Metal Shader Converter module (the MSC bridge, docs/MSC-BRIDGE-CONTRACT.md in MetalSharp):
 +// converted from DXIL by the converter instead of SPIRV-Cross, and kept out of pipeline caches. It reads everything
 +// from its top-level argument buffer, the push constants, so the stage binds nothing else and has no bind script.
@@ -29174,14 +29293,13 @@ index 47bbd4fc..ec4ce24e 100644
 +	_allowsDispatchBase = false;		// Its kernel has no stage-input region to pass the base in.
 +	MVKMTLFunction func(mtlFunc, SPIRVToMSLConversionResultInfo(), conv.threadgroupSize);
 +	[mtlFunc release];																			// temp release
- 	return func;
- }
- 
--uint32_t MVKComputePipeline::getImplicitBufferIndex(uint32_t bufferIndexOffset) {
++	return func;
++}
++
 +uint32_t MVKComputePipeline::getImplicitBufferIndex(uint32_t bufferIndexOffset) const {
- 	return getMetalFeatures().maxPerStageBufferCount - (bufferIndexOffset + 1);
- }
- 
++	return getMetalFeatures().maxPerStageBufferCount - (bufferIndexOffset + 1);
++}
++
 +// Waits for the state's compile, where it runs on a compile thread.
 +void MVKComputePipeline::finishCompile() const {
 +	if ( !_compilePending.load(std::memory_order_acquire) ) { return; }
@@ -29229,18 +29347,18 @@ index 47bbd4fc..ec4ce24e 100644
 +	return _mtlIndirectPipelineState;
 +}
 +
- MVKComputePipeline::~MVKComputePipeline() {
++MVKComputePipeline::~MVKComputePipeline() {
 +	finishCompile();	// The compile uses the pipeline.
 +	[_traceSignpost release];
 +	[_mtlIndirectDescriptor release];
- 	@synchronized (getMTLDevice()) {
- 		[_mtlPipelineState release];
++	@synchronized (getMTLDevice()) {
++		[_mtlPipelineState release];
 +		[_mtlIndirectPipelineState release];
- 		if (_ownsModule) delete _module;
- 	}
- }
- 
- 
++		if (_ownsModule) delete _module;
++	}
++}
++
++
 +#pragma mark -
 +#pragma mark MVKRayTracingPipeline
 +
@@ -29348,6 +29466,12 @@ index 47bbd4fc..ec4ce24e 100644
 +		getImplicitBufferIndex(kMVKRayTracingRayGenerationFunctionTableBufferOffset);
 +	uint32_t addressTableIndex =
 +		getImplicitBufferIndex(kMVKRayTracingAccelerationStructureAddressTableBufferOffset);
++	if (_layout->isDescriptorHeapLayout()) {
++		setConfigurationResult(reportError(VK_ERROR_FEATURE_NOT_PRESENT,
++									   "vkCreateRayTracingPipelinesKHR(): Ray tracing pipelines can't take their resources from descriptor heaps."));
++		finishFeedback();
++		return;
++	}
 +	uint32_t descriptorBufferCount = _descriptorBufferCounts.stages[kMVKShaderStageCompute];
 +	if (_layout->hasPushDescriptor() && _layout->getRayTracingPushDescriptorLayout()) {
 +		descriptorBufferCount -= _layout->getDescriptorSetLayout(_layout->pushDescriptor())
@@ -29527,7 +29651,20 @@ index 47bbd4fc..ec4ce24e 100644
 +		_ownsModule = false;
 +		return function;
 +	};
-+
+ 
+-	// Initialize feedback. The VALID bit must be initialized, either set or cleared.
+-	// We'll set the VALID bit on the stage feedback when we compile it.
+-	VkPipelineCreationFeedback* pPipelineFB = nullptr;
+-	VkPipelineCreationFeedback* pStageFB = nullptr;
+-	uint64_t pipelineStart = 0;
+-	if (pFeedbackInfo) {
+-		pPipelineFB = pFeedbackInfo->pPipelineCreationFeedback;
+-		// n.b. Do *NOT* use mvkClear().
+-		pPipelineFB->flags = 0;
+-		pPipelineFB->duration = 0;
+-		for (uint32_t i = 0; i < pFeedbackInfo->pipelineStageCreationFeedbackCount; ++i) {
+-			pFeedbackInfo->pPipelineStageCreationFeedbacks[i].flags = 0;
+-			pFeedbackInfo->pPipelineStageCreationFeedbacks[i].duration = 0;
 +	for (uint32_t i = 0; i < pCreateInfo->stageCount; i++) {
 +		spv::ExecutionModel model;
 +		switch (pCreateInfo->pStages[i].stage) {
@@ -29538,7 +29675,9 @@ index 47bbd4fc..ec4ce24e 100644
 +			case VK_SHADER_STAGE_INTERSECTION_BIT_KHR: model = spv::ExecutionModelIntersectionKHR; break;
 +			case VK_SHADER_STAGE_CALLABLE_BIT_KHR: model = spv::ExecutionModelCallableKHR; break;
 +			default: valid = false; continue;
-+		}
+ 		}
+-		pStageFB = &pFeedbackInfo->pPipelineStageCreationFeedbacks[0];
+-		pipelineStart = mvkGetTimestamp();
 +		bool anyHitIFB = _usesIFB && triangleIFBStages[i];
 +		bool proceduralIFB = _usesIFB && proceduralIFBStages[i];
 +		ShaderStage stage = {pCreateInfo->pStages[i].stage,
@@ -29554,8 +29693,11 @@ index 47bbd4fc..ec4ce24e 100644
 +		_hasValidMTLPipelineStates = false;
 +		finishFeedback();
 +		return;
-+	}
-+
+ 	}
+ 
+-	MVKMTLFunction func = getMTLFunction(pCreateInfo, pStageFB);
+-	_mtlThreadgroupSize = func.threadGroupSize;
+-	_mtlPipelineState = nil;
 +	for (uint32_t i = 0; i < pCreateInfo->groupCount; i++) {
 +		auto& source = pCreateInfo->pGroups[i];
 +		ShaderGroup group = {
@@ -29567,7 +29709,13 @@ index 47bbd4fc..ec4ce24e 100644
 +		};
 +		_shaderGroups.push_back(group);
 +	}
-+
+ 
+-	id<MTLFunction> mtlFunc = func.getMTLFunction();
+-	if (mtlFunc) {
+-		MTLComputePipelineDescriptor* plDesc = [MTLComputePipelineDescriptor new];	// temp retain
+-		plDesc.computeFunction = mtlFunc;
+-		plDesc.maxTotalThreadsPerThreadgroup = _mtlThreadgroupSize.width * _mtlThreadgroupSize.height * _mtlThreadgroupSize.depth;
+-		plDesc.threadGroupSizeIsMultipleOfThreadExecutionWidth = mvkIsAnyFlagEnabled(pCreateInfo->stage.flags, VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT);
 +	auto mergeResources = [&](const MVKRayTracingPipeline* library) {
 +		for (auto& op : library->_stageResources.bindScript.ops) {
 +			_stageResources.bindScript.ops.push_back(op);
@@ -29648,7 +29796,11 @@ index 47bbd4fc..ec4ce24e 100644
 +		finishFeedback();
 +		return;
 +	}
-+
+ 
+-		// Metal does not allow the name of the pipeline to be changed after it has been created,
+-		// and we need to create the Metal pipeline immediately to provide error feedback to app.
+-		// The best we can do at this point is set the pipeline name from the layout.
+-		setMetalObjectLabel(plDesc, ((MVKPipelineLayout*)pCreateInfo->layout)->getDebugName());
 +	_groupHandles.resize(_shaderGroups.size());
 +	bool hasRayGenerationGroup = std::any_of(_shaderGroups.begin(), _shaderGroups.end(), [&](const auto& group) {
 +		return group.type == VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR &&
@@ -29662,7 +29814,11 @@ index 47bbd4fc..ec4ce24e 100644
 +		finishFeedback();
 +		return;
 +	}
-+
+ 
+-		MVKComputePipelineCompiler* plc = new MVKComputePipelineCompiler(this);
+-		_mtlPipelineState = plc->newMTLComputePipelineState(plDesc);	// retained
+-		plc->destroy();
+-		[plDesc release];															// temp release
 +	uint32_t rayGenerationTableSize = 1;
 +	uint32_t functionTableSize = 1;
 +	uint32_t callableTableSize = 1;
@@ -29730,7 +29886,9 @@ index 47bbd4fc..ec4ce24e 100644
 +		finishFeedback();
 +		return;
 +	}
-+
+ 
+-		if ( !_mtlPipelineState ) { _hasValidMTLPipelineStates = false; }
+-	} else {
 +	string source = getRayGenerationDispatcherMSL(
 +		rayGenerationTableIndex,
 +		_stageResources.implicitBuffers.ids[MVKImplicitBuffer::DispatchBase],
@@ -29754,10 +29912,13 @@ index 47bbd4fc..ec4ce24e 100644
 +	if (!dispatcher || (_usesIFB && !ifbPassthrough)) {
 +		[dispatcher release];
 +		[ifbPassthrough release];
-+		_hasValidMTLPipelineStates = false;
+ 		_hasValidMTLPipelineStates = false;
 +		finishFeedback();
 +		return;
-+	}
+ 	}
+-	if (pPipelineFB) {
+-		if (_hasValidMTLPipelineStates) { mvkEnableFlags(pPipelineFB->flags, VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT); }
+-		pPipelineFB->duration = mvkGetElapsedNanoseconds(pipelineStart);
 +	MTLLinkedFunctions* linkedFunctions = [MTLLinkedFunctions new];
 +	NSMutableArray<id<MTLFunction>>* functions = [NSMutableArray new];
 +	NSMutableDictionary<NSString*, id<MTLFunction>>* canonicalFunctions = [NSMutableDictionary new];
@@ -29831,8 +29992,42 @@ index 47bbd4fc..ec4ce24e 100644
 +		                                   "vkCreateRayTracingPipelinesKHR(): Metal visible function table creation failed."));
 +		finishFeedback();
 +		return;
-+	}
-+
+ 	}
+ 
+-	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::PushConstant] = _layout->getPushConstantResourceIndex(kMVKShaderStageCompute);
+-	verifyImplicitBuffers(_stageResources.implicitBuffers, "Compute", _descriptorBufferCounts.stages[kMVKShaderStageCompute], this);
+-}
+-
+-// Returns a MTLFunction to use when creating the MTLComputePipelineState.
+-MVKMTLFunction MVKComputePipeline::getMTLFunction(const VkComputePipelineCreateInfo* pCreateInfo,
+-												  VkPipelineCreationFeedback* pStageFB) {
+-
+-    const VkPipelineShaderStageCreateInfo* pSS = &pCreateInfo->stage;
+-    if ( !mvkAreAllFlagsEnabled(pSS->stage, VK_SHADER_STAGE_COMPUTE_BIT) ) { return MVKMTLFunctionNull; }
+-
+-	_module = getOrCreateShaderModule(_device, pSS, _ownsModule);
+-
+-	warnIfUnsupportedRobustnessEnabled(this, pSS);
+-
+-	auto& mtlFeats = getMetalFeatures();
+-	auto& mvkCfg = getMVKConfig();
+-    SPIRVToMSLConversionConfiguration shaderConfig;
+-	shaderConfig.options.entryPointName = pCreateInfo->stage.pName;
+-	shaderConfig.options.entryPointStage = spv::ExecutionModelGLCompute;
+-    shaderConfig.options.mslOptions.msl_version = mtlFeats.mslVersion;
+-    shaderConfig.options.mslOptions.texel_buffer_texture_width = mtlFeats.maxTextureDimension;
+-    shaderConfig.options.mslOptions.r32ui_linear_texture_alignment = (uint32_t)_device->getVkFormatTexelBufferAlignment(VK_FORMAT_R32_UINT, this);
+-    shaderConfig.options.mslOptions.swizzle_texture_samples = !mtlFeats.nativeTextureSwizzle;
+-	shaderConfig.options.mslOptions.texture_buffer_native = true;
+-	shaderConfig.options.mslOptions.dispatch_base = _allowsDispatchBase;
+-	shaderConfig.options.mslOptions.texture_1D_as_2D = mvkCfg.texture1DAs2D;
+-    shaderConfig.options.mslOptions.fixed_subgroup_size = mvkIsAnyFlagEnabled(pSS->flags, VK_PIPELINE_SHADER_STAGE_CREATE_ALLOW_VARYING_SUBGROUP_SIZE_BIT) ? 0 : mtlFeats.maxSubgroupSize;
+-
+-	bool useMetalArgBuff = isUsingMetalArgumentBuffers();
+-	shaderConfig.options.mslOptions.argument_buffers = useMetalArgBuff;
+-	shaderConfig.options.mslOptions.force_active_argument_buffer_resources = false;
+-	shaderConfig.options.mslOptions.pad_argument_buffer_resources = useMetalArgBuff;
+-	shaderConfig.options.mslOptions.argument_buffers_tier = (SPIRV_CROSS_NAMESPACE::CompilerMSL::Options::ArgumentBuffersTier)getMetalFeatures().argumentBuffersTier;
 +	std::vector<id<MTLFunctionHandle>> stageHandles(_shaderStages.size(), nil);
 +	std::vector<id<MTLFunctionHandle>> ifbStageHandles(_shaderStages.size(), nil);
 +	std::vector<id<MTLFunctionHandle>> proceduralIFBStageHandles(_shaderStages.size(), nil);
@@ -29859,7 +30054,12 @@ index 47bbd4fc..ec4ce24e 100644
 +		finishFeedback();
 +		return;
 +	}
-+
+ 
+-#if MVK_MACOS
+-    shaderConfig.options.mslOptions.emulate_subgroups = !mtlFeats.simdPermute;
+-#else
+-    shaderConfig.options.mslOptions.emulate_subgroups = !mtlFeats.quadPermute;
+-    shaderConfig.options.mslOptions.ios_use_simdgroup_functions = !!mtlFeats.simdPermute;
 +	for (uint32_t i = 0; i < _shaderGroups.size(); i++) {
 +		auto& group = _shaderGroups[i];
 +		auto* handles = _groupHandles[i].functions;
@@ -29886,7 +30086,30 @@ index 47bbd4fc..ec4ce24e 100644
 +			static_assert(sizeof(resourceID) == sizeof(_groupHandles[i].intersectionFunction));
 +			std::memcpy(&_groupHandles[i].intersectionFunction, &resourceID, sizeof(resourceID));
 +		}
-+#endif
+ #endif
+-
+-	MVKPipelineLayout* layout = (MVKPipelineLayout*)pCreateInfo->layout;
+-	layout->populateShaderConversionConfig(shaderConfig);
+-
+-	// Set implicit buffer indices
+-	// FIXME: Many of these are optional. We shouldn't set the ones that aren't
+-	// present--or at least, we should move the ones that are down to avoid running over
+-	// the limit of available buffers. But we can't know that until we compile the shaders.
+-	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::DynamicOffset] = getImplicitBufferIndex(0);
+-	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::BufferSize]    = getImplicitBufferIndex(1);
+-	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::Swizzle]       = getImplicitBufferIndex(2);
+-	_stageResources.implicitBuffers.ids[MVKImplicitBuffer::DispatchBase]  = getImplicitBufferIndex(3);
+-
+-	addCommonImplicitBuffersToShaderConfig(shaderConfig, _stageResources.implicitBuffers.ids);
+-	shaderConfig.options.mslOptions.indirect_params_buffer_index = _stageResources.implicitBuffers.ids[MVKImplicitBuffer::DispatchBase];
+-	shaderConfig.options.mslOptions.replace_recursive_inputs = mvkOSVersionIsAtLeast(14.0, 17.0, 1.0);
+-
+-    MVKMTLFunction func = _module->getMTLFunction(&shaderConfig, pSS->pSpecializationInfo, this, pStageFB);
+-	if ( !func.getMTLFunction() ) {
+-		if (shouldFailOnPipelineCompileRequired()) {
+-			setConfigurationResult(VK_PIPELINE_COMPILE_REQUIRED);
+-		} else {
+-			setConfigurationResult(reportError(VK_ERROR_INITIALIZATION_FAILED, "Compute shader function could not be compiled into pipeline. See previous logged error."));
 +		if (group.closestHitShader != VK_SHADER_UNUSED_KHR) {
 +			[_mtlFunctionTable setFunction:stageHandles[group.closestHitShader] atIndex:handles[0]];
 +		}
@@ -29895,11 +30118,15 @@ index 47bbd4fc..ec4ce24e 100644
 +		}
 +		if (group.intersectionShader != VK_SHADER_UNUSED_KHR) {
 +			[_mtlIntersectionFunctionTable setFunction:stageHandles[group.intersectionShader] atIndex:handles[2]];
-+		}
-+	}
+ 		}
+ 	}
+-	auto& funcRslts = func.shaderConversionResults;
+-	populateResourceUsage(_stageResources, shaderConfig, funcRslts, spv::ExecutionModelGLCompute);
+-	_layout->populateBindOperations(_stageResources.bindScript, shaderConfig, spv::ExecutionModelGLCompute);
 +	finishFeedback();
 +}
-+
+ 
+-	return func;
 +MVKRayTracingPipeline::~MVKRayTracingPipeline() {
 +	@synchronized (getMTLDevice()) {
 +		[_mtlFunctionTable release];
@@ -29907,8 +30134,10 @@ index 47bbd4fc..ec4ce24e 100644
 +		[_mtlIntersectionFunctionTable release];
 +		[_mtlCallableFunctionTable release];
 +	}
-+}
-+
+ }
+ 
+-uint32_t MVKComputePipeline::getImplicitBufferIndex(uint32_t bufferIndexOffset) {
+-	return getMetalFeatures().maxPerStageBufferCount - (bufferIndexOffset + 1);
 +uint32_t MVKRayTracingPipeline::getRayTracingPipelineFlags() const {
 +	uint32_t flags = 0;
 +	if (mvkIsAnyFlagEnabled(_flags, VK_PIPELINE_CREATE_2_RAY_TRACING_SKIP_TRIANGLES_BIT_KHR)) {
@@ -29918,18 +30147,22 @@ index 47bbd4fc..ec4ce24e 100644
 +		flags |= spv::RayFlagsSkipAABBsKHRMask;
 +	}
 +	return flags;
-+}
-+
+ }
+ 
+-MVKComputePipeline::~MVKComputePipeline() {
+-	@synchronized (getMTLDevice()) {
+-		[_mtlPipelineState release];
+-		if (_ownsModule) delete _module;
 +VkResult MVKRayTracingPipeline::getShaderGroupHandles(uint32_t firstGroup, uint32_t groupCount, size_t dataSize, void* pData) {
 +	static constexpr size_t handleSize = 32;
 +	if (firstGroup > _shaderGroups.size() || groupCount > _shaderGroups.size() - firstGroup ||
 +		dataSize < groupCount * handleSize) { return VK_ERROR_INITIALIZATION_FAILED; }
 +	for (uint32_t i = 0; i < groupCount; i++) {
 +		memcpy((uint8_t*)pData + i * handleSize, &_groupHandles[firstGroup + i], handleSize);
-+	}
+ 	}
 +	return VK_SUCCESS;
-+}
-+
+ }
+ 
 +VkDeviceSize MVKRayTracingPipeline::getShaderGroupStackSize(uint32_t group, VkShaderGroupShaderKHR groupShader) const {
 +	if (group >= _shaderGroups.size()) { return 0; }
 +	auto& shaderGroup = _shaderGroups[group];
@@ -29944,11 +30177,10 @@ index 47bbd4fc..ec4ce24e 100644
 +	return stage == VK_SHADER_UNUSED_KHR || stage >= _shaderStages.size()
 +		? 0 : kMVKRayTracingShaderGroupStackSize;
 +}
-+
+ 
  #pragma mark -
  #pragma mark MVKPipelineCache
- 
-@@ -2504,10 +5636,42 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2504,10 +5643,42 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  													 uint64_t startTime) {
  	if (_isExternallySynchronized) {
  		return getShaderLibraryImpl(pContext, shaderModule, pipeline, pShaderFeedback, startTime);
@@ -29965,7 +30197,7 @@ index 47bbd4fc..ec4ce24e 100644
 +			if (pShaderFeedback) { mvkEnableFlags(pShaderFeedback->flags, VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT); }
 +			return shLib;
 +		}
- 	}
++	}
 +	if (pipeline->shouldFailOnPipelineCompileRequired()) { return nullptr; }
 +
 +	SPIRVToMSLConversionResult conversionResult;
@@ -29985,7 +30217,7 @@ index 47bbd4fc..ec4ce24e 100644
 +			newLib = nullptr;
 +			markDirty();
 +		}
-+	}
+ 	}
 +	if (newLib) { newLib->destroy(); }		// Another thread added the same library first.
 +	else if (this == getDevice()->getImplicitPipelineCache()) { getDevice()->implicitPipelineCacheChanged(); }
 +	if (pShaderFeedback) { pShaderFeedback->duration += mvkGetElapsedNanoseconds(startTime); }
@@ -29993,7 +30225,7 @@ index 47bbd4fc..ec4ce24e 100644
  }
  
  MVKShaderLibrary* MVKPipelineCache::getShaderLibraryImpl(SPIRVToMSLConversionConfiguration* pContext,
-@@ -2519,7 +5683,7 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2519,7 +5690,7 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	MVKShaderLibraryCache* slCache = getShaderLibraryCache(shaderModule->getKey());
  	MVKShaderLibrary* shLib = slCache->getShaderLibrary(pContext, shaderModule, pipeline, &wasAdded, pShaderFeedback, startTime);
  	if (wasAdded) { markDirty(); }
@@ -30002,7 +30234,7 @@ index 47bbd4fc..ec4ce24e 100644
  	return shLib;
  }
  
-@@ -2540,10 +5704,12 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2540,10 +5711,12 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  static uint32_t kDataHeaderSize = (sizeof(uint32_t) * 4) + VK_UUID_SIZE;
  #endif
  
@@ -30016,7 +30248,7 @@ index 47bbd4fc..ec4ce24e 100644
  } MVKPipelineCacheEntryType;
  
  // Helper class to iterate through the shader libraries in a shader library cache in order to serialize them.
-@@ -2560,6 +5726,8 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2560,6 +5733,8 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	SPIRVToMSLConversionConfiguration& getShaderConversionConfig() { return _pSLCache->_shaderLibraries[_index].first; }
  	MVKCompressor<std::string>& getCompressedMSL() { return _pSLCache->_shaderLibraries[_index].second->getCompressedMSL(); }
  	SPIRVToMSLConversionResultInfo& getShaderConversionResultInfo() { return _pSLCache->_shaderLibraries[_index].second->_shaderConversionResultInfo; }
@@ -30025,7 +30257,7 @@ index 47bbd4fc..ec4ce24e 100644
  	MVKShaderCacheIterator(MVKShaderLibraryCache* pSLCache) : _pSLCache(pSLCache) {}
  
  	MVKShaderLibraryCache* _pSLCache;
-@@ -2586,6 +5754,15 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2586,6 +5761,15 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  
  		if ( !pDataSize ) { return VK_SUCCESS; }
  
@@ -30041,7 +30273,7 @@ index 47bbd4fc..ec4ce24e 100644
  		if (pData) {
  			if (*pDataSize >= _dataSize) {
  				mvk::membuf mb((char*)pData, _dataSize);
-@@ -2598,12 +5775,6 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2598,12 +5782,6 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  				return VK_INCOMPLETE;
  			}
  		} else {
@@ -30054,7 +30286,7 @@ index 47bbd4fc..ec4ce24e 100644
  			*pDataSize = _dataSize;
  			return VK_SUCCESS;
  		}
-@@ -2618,8 +5789,45 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2618,8 +5796,45 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  #endif
  }
  
@@ -30101,7 +30333,7 @@ index 47bbd4fc..ec4ce24e 100644
  #if MVK_USE_CEREAL
  	MVKPerformanceTracker& perfTracker = isCounting
  		? getPerformanceStats().pipelineCache.sizePipelineCache
-@@ -2638,19 +5846,25 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2638,19 +5853,25 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  
  	// Shader libraries
  	// Output a cache entry for each shader library, including the shader module key in each entry.
@@ -30139,7 +30371,7 @@ index 47bbd4fc..ec4ce24e 100644
  	}
  
  	// Mark the end of the archive
-@@ -2701,7 +5915,8 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2701,7 +5922,8 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  		while ( !done ) {
  			reader(cacheEntryType);
  			switch (cacheEntryType) {
@@ -30149,7 +30381,7 @@ index 47bbd4fc..ec4ce24e 100644
  					uint64_t startTime = getPerformanceTimestamp();
  
  					MVKShaderModuleKey smKey;
-@@ -2716,10 +5931,17 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2716,10 +5938,17 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  					MVKCompressor<std::string> compressedMSL;
  					reader(compressedMSL);
  
@@ -30168,7 +30400,7 @@ index 47bbd4fc..ec4ce24e 100644
  
  					break;
  				}
-@@ -2732,7 +5954,17 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2732,7 +5961,17 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  		}
  
  	} catch (cereal::Exception& ex) {
@@ -30187,7 +30419,7 @@ index 47bbd4fc..ec4ce24e 100644
  	}
  #else
  	setConfigurationResult(reportError(VK_ERROR_INITIALIZATION_FAILED, "Pipeline cache serialization is unavailable. To enable pipeline cache serialization, build MoltenVK with MVK_USE_CEREAL=1 build setting."));
-@@ -2744,6 +5976,15 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+@@ -2744,6 +5983,15 @@ static void setDepthClipConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
  	_dataSize = 0;
  }
  
@@ -30203,7 +30435,7 @@ index 47bbd4fc..ec4ce24e 100644
  VkResult MVKPipelineCache::mergePipelineCaches(uint32_t srcCacheCount, const VkPipelineCache* pSrcCaches) {
  	if (!_isMergeInternallySynchronized) {
  		return mergePipelineCachesImpl(srcCacheCount, pSrcCaches);
-@@ -2780,6 +6021,26 @@ void serialize(Archive & archive, CompilerMSL::Options& opt) {
+@@ -2780,6 +6028,26 @@ void serialize(Archive & archive, CompilerMSL::Options& opt) {
  				opt.swizzle_buffer_index,
  				opt.indirect_params_buffer_index,
  				opt.shader_output_buffer_index,
@@ -30230,7 +30462,7 @@ index 47bbd4fc..ec4ce24e 100644
  				opt.shader_patch_output_buffer_index,
  				opt.shader_tess_factor_buffer_index,
  				opt.buffer_size_buffer_index,
-@@ -2790,6 +6051,12 @@ void serialize(Archive & archive, CompilerMSL::Options& opt) {
+@@ -2790,6 +6058,12 @@ void serialize(Archive & archive, CompilerMSL::Options& opt) {
  				opt.shader_patch_input_buffer_index,
  				opt.draw_id_buffer_index,
  				opt.reversed_depth_viewport_buffer_index,
@@ -30243,7 +30475,7 @@ index 47bbd4fc..ec4ce24e 100644
  				opt.depth_clip_state_buffer_index,
  				opt.shader_input_wg_index,
  				opt.device_index,
-@@ -2807,6 +6074,7 @@ void serialize(Archive & archive, CompilerMSL::Options& opt) {
+@@ -2807,6 +6081,7 @@ void serialize(Archive & archive, CompilerMSL::Options& opt) {
  				opt.multiview,
  				opt.multiview_layered_rendering,
  				opt.view_index_from_device_index,
@@ -30251,7 +30483,7 @@ index 47bbd4fc..ec4ce24e 100644
  				opt.dispatch_base,
  				opt.texture_1D_as_2D,
  				opt.emulate_reversed_depth_viewport,
-@@ -2814,6 +6082,14 @@ void serialize(Archive & archive, CompilerMSL::Options& opt) {
+@@ -2814,6 +6089,14 @@ void serialize(Archive & archive, CompilerMSL::Options& opt) {
  				opt.argument_buffers,
  				opt.argument_buffers_tier,
  				opt.runtime_array_rich_descriptor,
@@ -30266,7 +30498,7 @@ index 47bbd4fc..ec4ce24e 100644
  				opt.enable_base_index_zero,
  				opt.pad_fragment_output_components,
  				opt.ios_support_base_vertex_instance,
-@@ -2841,10 +6117,48 @@ void serialize(Archive & archive, CompilerMSL::Options& opt) {
+@@ -2841,10 +6124,48 @@ void serialize(Archive & archive, CompilerMSL::Options& opt) {
  				opt.readwrite_texture_fences,
  				opt.replace_recursive_inputs,
  				opt.agx_manual_cube_grad_fixup,
@@ -30316,7 +30548,7 @@ index 47bbd4fc..ec4ce24e 100644
  	}
  
  	template<class Archive>
-@@ -2854,7 +6168,13 @@ void serialize(Archive & archive, MSLShaderInterfaceVariable& si) {
+@@ -2854,7 +6175,13 @@ void serialize(Archive & archive, MSLShaderInterfaceVariable& si) {
  				si.format,
  				si.builtin,
  				si.vecsize,
@@ -30331,7 +30563,7 @@ index 47bbd4fc..ec4ce24e 100644
  	}
  
  	template<class Archive>
-@@ -2921,8 +6241,15 @@ void serialize(Archive & archive, SPIRVEntryPoint& ep) {
+@@ -2921,8 +6248,15 @@ void serialize(Archive & archive, SPIRVEntryPoint& ep) {
  	template<class Archive>
  	void serialize(Archive & archive, SPIRVToMSLConversionOptions& opt) {
  		archive(opt.mslOptions,
@@ -30347,7 +30579,7 @@ index 47bbd4fc..ec4ce24e 100644
  				opt.tessPatchKind,
  				opt.numTessControlPoints,
  				opt.shouldFlipVertexY,
-@@ -2944,6 +6271,14 @@ void serialize(Archive & archive, MSLResourceBinding& rb) {
+@@ -2944,6 +6278,14 @@ void serialize(Archive & archive, MSLResourceBinding& rb) {
  				rb.outIsUsedByShader);
  	}
  
@@ -30362,7 +30594,7 @@ index 47bbd4fc..ec4ce24e 100644
  	template<class Archive>
  	void serialize(Archive & archive, DescriptorBinding& db) {
  		archive(db.stage,
-@@ -2959,7 +6294,9 @@ void serialize(Archive & archive, SPIRVToMSLConversionConfiguration& cfg) {
+@@ -2959,7 +6301,9 @@ void serialize(Archive & archive, SPIRVToMSLConversionConfiguration& cfg) {
  				cfg.shaderOutputs,
  				cfg.resourceBindings,
  				cfg.discreteDescriptorSets,
@@ -30373,7 +30605,7 @@ index 47bbd4fc..ec4ce24e 100644
  	}
  
  	template<class Archive>
-@@ -2978,7 +6315,13 @@ void serialize(Archive & archive, SPIRVToMSLConversionResultInfo& scr) {
+@@ -2978,7 +6322,13 @@ void serialize(Archive & archive, SPIRVToMSLConversionResultInfo& scr) {
  				scr.needsViewRangeBuffer,
  				scr.needsDrawId,
  				scr.needsDepthClipStateBuffer,
@@ -30388,7 +30620,7 @@ index 47bbd4fc..ec4ce24e 100644
  	}
  
  	template<class Archive>
-@@ -3025,14 +6368,37 @@ void serialize(Archive & archive, MVKCompressor<C>& comp) {
+@@ -3025,14 +6375,37 @@ void serialize(Archive & archive, MVKCompressor<C>& comp) {
  #pragma mark -
  #pragma mark MVKRenderPipelineCompiler
  
@@ -30426,7 +30658,7 @@ index 47bbd4fc..ec4ce24e 100644
  										   bool isLate = compileComplete(ps, error);
  										   if (isLate) { destroy(); }
  									   }];
-@@ -3042,6 +6408,45 @@ void serialize(Archive & archive, MVKCompressor<C>& comp) {
+@@ -3042,6 +6415,45 @@ void serialize(Archive & archive, MVKCompressor<C>& comp) {
  	return [_mtlRenderPipelineState retain];
  }
  
@@ -30472,7 +30704,7 @@ index 47bbd4fc..ec4ce24e 100644
  bool MVKRenderPipelineCompiler::compileComplete(id<MTLRenderPipelineState> mtlRenderPipelineState, NSError* compileError) {
  	lock_guard<mutex> lock(_completionLock);
  
-@@ -3062,13 +6467,42 @@ void serialize(Archive & archive, MVKCompressor<C>& comp) {
+@@ -3062,13 +6474,42 @@ void serialize(Archive & archive, MVKCompressor<C>& comp) {
  id<MTLComputePipelineState> MVKComputePipelineCompiler::newMTLComputePipelineState(MTLComputePipelineDescriptor* plDesc) {
  	unique_lock<mutex> lock(_completionLock);
  
@@ -30518,7 +30750,7 @@ index 47bbd4fc..ec4ce24e 100644
  											if (isLate) { destroy(); }
  										}];
  		}
-@@ -3077,10 +6511,28 @@ void serialize(Archive & archive, MVKCompressor<C>& comp) {
+@@ -3077,10 +6518,28 @@ void serialize(Archive & archive, MVKCompressor<C>& comp) {
  	return [_mtlComputePipelineState retain];
  }
  
@@ -30548,7 +30780,7 @@ index 47bbd4fc..ec4ce24e 100644
  	return endCompile(compileError);
  }
  
-@@ -3124,18 +6576,38 @@ static size_t mvkValidateCerealArchiveSize(size_t padByteCnt = 0) {
+@@ -3124,18 +6583,38 @@ static size_t mvkValidateCerealArchiveSize(size_t padByteCnt = 0) {
  
  void mvkValidateCeralArchiveDefinitions() {
  	[[maybe_unused]] size_t missingBytes = 0;
@@ -35802,7 +36034,7 @@ index 57cf306c..2d3bc5aa 100644
       * Retrieves the MVKDispatchableVulkanAPIObject instance referenced by the dispatchable Vulkan handle.
  	 *
 diff --git a/MoltenVK/MoltenVK/Layers/MVKExtensions.def b/MoltenVK/MoltenVK/Layers/MVKExtensions.def
-index bb0935b1..c8582b66 100644
+index bb0935b1..9b32ca0f 100644
 --- a/MoltenVK/MoltenVK/Layers/MVKExtensions.def
 +++ b/MoltenVK/MoltenVK/Layers/MVKExtensions.def
 @@ -43,17 +43,22 @@
@@ -35821,7 +36053,7 @@ index bb0935b1..c8582b66 100644
  MVK_EXTENSION(KHR_deferred_host_operations,             KHR_DEFERRED_HOST_OPERATIONS,             DEVICE,   10.11,  8.0,  1.0)
  MVK_EXTENSION(KHR_depth_stencil_resolve,                KHR_DEPTH_STENCIL_RESOLVE,                DEVICE,   10.11,  8.0,  1.0)
  MVK_EXTENSION(KHR_descriptor_update_template,           KHR_DESCRIPTOR_UPDATE_TEMPLATE,           DEVICE,   10.11,  8.0,  1.0)
-+MVK_EXTENSION(KHR_device_address_commands,             KHR_DEVICE_ADDRESS_COMMANDS,              DEVICE,   10.15, 13.0,  1.0)
++MVK_EXTENSION(KHR_device_address_commands,             KHR_DEVICE_ADDRESS_COMMANDS,              DEVICE,   13.0,  16.0,  1.0)
  MVK_EXTENSION(KHR_device_group,                         KHR_DEVICE_GROUP,                         DEVICE,   10.11,  8.0,  1.0)
  MVK_EXTENSION(KHR_device_group_creation,                KHR_DEVICE_GROUP_CREATION,                INSTANCE, 10.11,  8.0,  1.0)
 +MVK_EXTENSION(KHR_device_fault,                         KHR_DEVICE_FAULT,                         DEVICE,   10.11,  8.0,  1.0)
@@ -43858,7 +44090,7 @@ index 9ee4db10..e18d611a 100644
          result |= 1 << kMVKBarrierStageCopy;
  
 diff --git a/MoltenVK/MoltenVK/Vulkan/vulkan.mm b/MoltenVK/MoltenVK/Vulkan/vulkan.mm
-index 9ee0c4eb..dd556e3f 100644
+index 9ee0c4eb..01b1fa0d 100644
 --- a/MoltenVK/MoltenVK/Vulkan/vulkan.mm
 +++ b/MoltenVK/MoltenVK/Vulkan/vulkan.mm
 @@ -41,6 +41,7 @@
@@ -44634,7 +44866,7 @@ index 9ee0c4eb..dd556e3f 100644
      MVKQueue* mvkQ = MVKQueue::getMVKQueue(queue);
      VkResult rslt = mvkQ->submit(pPresentInfo);
  	MVKTraceVulkanCallEnd();
-@@ -4297,6 +4795,494 @@ MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCreateHeadlessSurfaceEXT(
+@@ -4297,6 +4795,496 @@ MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCreateHeadlessSurfaceEXT(
  MVK_PUBLIC_VULKAN_CORE_ALIAS(vkCmdSetLineStipple, EXT);
  
  
@@ -44905,6 +45137,8 @@ index 9ee0c4eb..dd556e3f 100644
 +	MVKSmallVector<VkBuffer, 4> buffers;
 +	MVKSmallVector<VkDeviceSize, 4> offsets, sizes;
 +	mvkTransformFeedbackBuffers(commandBuffer, bindingCount, pBindingInfos, __func__, buffers, offsets, sizes);
++	// Like the other address commands, a binding whose buffer isn't found drops the command.
++	for (auto buffer : buffers) { if ( !buffer ) { MVKTraceVulkanCallEnd(); return; } }
 +	vkCmdBindTransformFeedbackBuffersEXT(commandBuffer, firstBinding, bindingCount, buffers.data(), offsets.data(), sizes.data());
 +	MVKTraceVulkanCallEnd();
 +}
@@ -45129,7 +45363,7 @@ index 9ee0c4eb..dd556e3f 100644
  #pragma mark -
  #pragma mark VK_EXT_multi_draw extension
  
-@@ -4383,7 +5369,7 @@ MVK_PUBLIC_VULKAN_SYMBOL void vkExportMetalObjectsEXT(
+@@ -4383,7 +5371,7 @@ MVK_PUBLIC_VULKAN_SYMBOL void vkExportMetalObjectsEXT(
  #pragma mark -
  #pragma mark VK_EXT_sample_locations extension
  
@@ -45138,7 +45372,7 @@ index 9ee0c4eb..dd556e3f 100644
  	VkPhysicalDevice                            physicalDevice,
  	VkSampleCountFlagBits                       samples,
  	VkMultisamplePropertiesEXT*                 pMultisampleProperties) {
-@@ -4394,7 +5380,7 @@ void vkGetPhysicalDeviceMultisamplePropertiesEXT(
+@@ -4394,7 +5382,7 @@ void vkGetPhysicalDeviceMultisamplePropertiesEXT(
  	MVKTraceVulkanCallEnd();
  }
  
@@ -45147,7 +45381,7 @@ index 9ee0c4eb..dd556e3f 100644
  	VkCommandBuffer                             commandBuffer,
  	const VkSampleLocationsInfoEXT*             pSampleLocationsInfo) {
  
-@@ -4409,6 +5395,163 @@ void vkCmdSetSampleLocationsEXT(
+@@ -4409,6 +5397,163 @@ void vkCmdSetSampleLocationsEXT(
  
  MVK_PUBLIC_VULKAN_CORE_ALIAS(vkGetPhysicalDeviceToolProperties, EXT);
  
@@ -45311,7 +45545,7 @@ index 9ee0c4eb..dd556e3f 100644
  
  #pragma mark -
  #pragma mark VK_GOOGLE_display_timing extension
-@@ -4439,6 +5582,41 @@ MVK_PUBLIC_VULKAN_SYMBOL VkResult vkGetPastPresentationTimingGOOGLE(
+@@ -4439,6 +5584,41 @@ MVK_PUBLIC_VULKAN_SYMBOL VkResult vkGetPastPresentationTimingGOOGLE(
  }
  
  
