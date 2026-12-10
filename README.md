@@ -20,7 +20,7 @@ Direct3D 11 to 3   → DXVK          ┘</pre>
 
 ___
 
-**Vulkan.** At its core is MetalSharp's MoltenVK, a Vulkan 1.4 driver for Metal with 184 extensions: ray tracing
+**Vulkan.** At its core is MetalSharp's MoltenVK, a Vulkan 1.4 driver for Metal with 186 extensions: ray tracing
 pipelines, ray queries and acceleration structures; mesh shaders; transform feedback; dynamic rendering, extended
 dynamic state 3 and pipeline libraries; descriptor indexing, push descriptors and timeline semaphores; host image
 copy, fragment shader interlock and barycentrics; present timing and waits; and Metal interop (`VK_EXT_metal_objects`,
@@ -43,7 +43,7 @@ Measured on an Apple M6 (macOS 27.2):
 
 | | |
 | --- | --- |
-| Vulkan | **1.4**, 184 device and instance extensions, a portability driver |
+| Vulkan | **1.4**, 186 device and instance extensions, a portability driver |
 | Shader Model | **6.8** |
 | Feature levels | **12_1** by default; **12_2** with `MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING=1` |
 | Ray tracing | DXR **1.1** with that setting |

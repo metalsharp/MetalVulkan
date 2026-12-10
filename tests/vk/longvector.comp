@@ -1,0 +1,112 @@
+#version 460
+// tests/vk/longvector.c: VK_EXT_shader_long_vector. Invocation i writes y[i] from its vector and its neighbour's (through
+// shared memory); invocation 0 then writes the rest of f[] and u[], and a padded std430 array element.
+#extension GL_EXT_long_vector : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_scalar_block_layout : require
+layout(local_size_x = 8) in;
+
+layout(std430, binding = 0) buffer In430
+{
+    vector<float, 8> x[8];
+    vector<float, 5> p[2];      // std430: 32-byte stride, padded
+    vector<int, 5> iv;
+    vector<uint8_t, 9> bytes;
+    vector<float16_t, 6> h;
+} src;
+
+layout(scalar, binding = 1) buffer Out
+{
+    vector<float, 8> y[8];
+    vector<float, 5> q[2];      // scalar: 20-byte stride
+    float f[32];
+    uint u[32];
+} dst;
+
+layout(std140, binding = 2) uniform U
+{
+    vector<int, 5> a[2];        // std140: 32-byte stride, padded
+    vector<float, 6> c;
+} ubo;
+
+layout(push_constant, scalar) uniform P
+{
+    vector<uint, 5> k;
+    float s;
+} pc;
+
+shared vector<float, 8> sh[8];
+
+vector<float, 5> twice(vector<float, 5> a, inout vector<float, 5> acc)
+{
+    acc += a;
+    return a * 2.0;
+}
+
+void main()
+{
+    uint i = gl_LocalInvocationIndex;
+    vector<float, 8> x = src.x[i];
+    sh[i] = x * pc.s;
+    barrier();
+    vector<float, 8> n = sh[(i + 1u) % 8u];
+    vector<float, 8> m = max(x, n) - min(x, n) + clamp(x, vector<float, 8>(2.0), vector<float, 8>(5.0)) +
+                         fma(x, n, vector<float, 8>(1.0));
+    m[i] = -1.0;
+    dst.y[i] = m;
+    if (i != 0u)
+        return;
+
+    vector<float, 8> x0 = src.x[0], x1 = src.x[1];
+    dst.f[0] = dot(x0, x1);
+    dst.f[1] = length(vector<float, 5>(3.0, 4.0, 0.0, 0.0, 12.0));
+
+    vector<float, 5> acc = vector<float, 5>(1.0);
+    vector<float, 5> t = twice(src.p[1], acc);
+    dst.q[0] = t;
+    dst.q[1] = acc;
+    src.p[0] = t + acc;
+
+    float sum = 0.0;
+    for (uint j = 0u; j < 8u; j++)
+        sum += x1[j] * float(j);
+    dst.f[2] = sum;
+
+    vector<bool, 8> lt = lessThan(x0, vector<float, 8>(4.5));
+    vector<float, 8> sel = mix(x0, -x0, lt);
+    dst.f[3] = sel[0] + sel[7];
+    dst.u[0] = (any(lt) ? 1u : 0u) | (all(lt) ? 2u : 0u);
+
+    vector<uint, 8> bits = floatBitsToUint(x0);
+    dst.u[1] = bits[2];
+    dst.f[4] = uintBitsToFloat(bits ^ vector<uint, 8>(0x80000000u))[5];
+
+    vector<int, 5> iv = src.iv;
+    vector<int, 5> q = (iv >> 1) + (iv & 6) + abs(iv) % 3 + abs(iv) + max(iv, ubo.a[1]) - ubo.a[0];
+    for (uint j = 0u; j < 5u; j++)
+        dst.u[2u + j] = uint(q[j]);
+
+    vector<uint8_t, 9> b = src.bytes + uint8_t(250);
+    for (uint j = 0u; j < 9u; j++)
+        dst.u[7u + j] = uint(b[j]);
+
+    vector<float16_t, 6> h = src.h * float16_t(2.0) + float16_t(0.5);
+    for (uint j = 0u; j < 6u; j++)
+        dst.f[5u + j] = float(h[j]);
+
+    vector<uint, 5> k = pc.k * 3u + vector<uint, 5>(bitCount(pc.k)) + vector<uint, 5>(findLSB(pc.k));
+    for (uint j = 0u; j < 5u; j++)
+        dst.u[16u + j] = k[j];
+
+    dst.f[11] = ubo.c[5] + ubo.c[0];
+    vector<float, 1> one = vector<float, 1>(pc.s) * 2.0;
+    dst.f[12] = one[0];
+    dst.f[13] = length(normalize(x1));
+    vector<float, 8> sc = sin(x0) * sin(x0) + cos(x0) * cos(x0);
+    dst.f[14] = sc[3];
+
+    vector<int, 8> conv = vector<int, 8>(x1 * 1.5);
+    dst.u[21] = uint(conv[0] + conv[7]);
+    vector<float, 6> cat = vector<float, 6>(x0[0], x0[1], x1[4], x1[5], x1[6], x1[7]);
+    dst.f[15] = cat[1] + cat[5];
+}

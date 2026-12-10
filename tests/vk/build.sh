@@ -15,7 +15,8 @@ for src in "$HERE"/*.c; do
     name="$(basename "$src" .c)"
     clang -O1 -g -I"$HEADERS" "$src" -L"$MVK" -lMoltenVK -Wl,-rpath,"$MVK" -o "$OUT/$name"
 done
-for shader in "$HERE"/*.comp "$HERE"/*.vert "$HERE"/*.geom "$HERE"/*.tesc "$HERE"/*.tese "$HERE"/*.task "$HERE"/*.mesh "$HERE"/*.frag; do
+for shader in "$HERE"/*.comp "$HERE"/*.vert "$HERE"/*.geom "$HERE"/*.tesc "$HERE"/*.tese "$HERE"/*.task "$HERE"/*.mesh "$HERE"/*.frag \
+              "$HERE"/*.rgen "$HERE"/*.rchit "$HERE"/*.rahit "$HERE"/*.rmiss "$HERE"/*.rint "$HERE"/*.rcall; do
     [ -e "$shader" ] || continue
     glslangValidator -V --target-env vulkan1.3 "$shader" -o "$OUT/$(basename "$shader" | tr . _).spv" >/dev/null
 done

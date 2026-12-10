@@ -5,7 +5,8 @@
  *     whose vertex stage fetches attributes itself (with an R8G8_SNORM attribute alongside, for its normalization)
  *   - vkCmdResolveImage2 of depth/stencil images with VkResolveImageModeInfoKHR (maintenance10): SAMPLE_ZERO, MIN and MAX
  *     depth, single-aspect resolves that keep the other aspect (maintenance12), a region that is part of the image,
- *     and a depth-only format
+ *     and a depth-only format; the multisample image is drawn by depth-only pipelines (no fragment shader) whose
+ *     static sample masks pick the samples
  *   - VK_IMAGE_CREATE_ALIAS_SINGLE_LAYER_DESCRIPTOR_BIT_KHR: a 2D view used as arrayed and a 2D array view used as
  *     not (maintenance11)
  *   - vkCmdEndRendering2KHR */
@@ -275,12 +276,10 @@ static void test_srgb_vertex(int geometry)
 #define DW 8
 #define DH 8
 
-static VkPipeline ds_pipeline(VkPipelineLayout layout, VkShaderModule vs, VkShaderModule fs, VkFormat format, VkSampleMask mask)
+/* No fragment shader: the static sample mask must still pick the samples written. */
+static VkPipeline ds_pipeline(VkPipelineLayout layout, VkShaderModule vs, VkFormat format, VkSampleMask mask)
 {
-    VkPipelineShaderStageCreateInfo stage[2] = {
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", NULL },
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main", NULL },
-    };
+    VkPipelineShaderStageCreateInfo stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", NULL };
     VkPipelineVertexInputStateCreateInfo vi = { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
     VkPipelineInputAssemblyStateCreateInfo ia = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, NULL, 0, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
     VkPipelineViewportStateCreateInfo vp = { VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, NULL, 0, 1, NULL, 1, NULL };
@@ -297,7 +296,7 @@ static VkPipeline ds_pipeline(VkPipelineLayout layout, VkShaderModule vs, VkShad
     VkPipelineDynamicStateCreateInfo dy = { VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, NULL, 0, 3, dyn };
     VkPipelineRenderingCreateInfo ri = { VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, NULL, 0, 0, NULL, format,
                                          format == VK_FORMAT_D32_SFLOAT_S8_UINT ? format : VK_FORMAT_UNDEFINED };
-    VkGraphicsPipelineCreateInfo gpi = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &ri, 0, 2, stage, &vi, &ia, NULL, &vp, &rs, &ms, &ds,
+    VkGraphicsPipelineCreateInfo gpi = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &ri, 0, 1, &stage, &vi, &ia, NULL, &vp, &rs, &ms, &ds,
                                          &blend, &dy, layout };
     VkPipeline p;
     CHECK(vkCreateGraphicsPipelines(c.device, VK_NULL_HANDLE, 1, &gpi, NULL, &p));
@@ -324,11 +323,10 @@ static void test_ds_resolve(VkFormat format)
     VkPipelineLayout pl;
     CHECK(vkCreatePipelineLayout(c.device, &pli, NULL, &pl));
     VkShaderModule vs = shader("depthbounds_vert.spv");
-    VkShaderModule fs = shader("maintenance_empty_frag.spv");
     struct { VkSampleMask mask; float z; uint32_t stencil; } passes[3] = { { 0x1, 0.5f, 5 }, { 0x2, 0.25f, 9 }, { 0xc, 0.75f, 200 } };
     VkPipeline pipes[3];
     for (int i = 0; i < 3; i++)
-        pipes[i] = ds_pipeline(pl, vs, fs, format, passes[i].mask);
+        pipes[i] = ds_pipeline(pl, vs, format, passes[i].mask);
 
     struct vkimg msimg = image(format, DW, DH, 1, VK_SAMPLE_COUNT_4_BIT, 0, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                                VK_IMAGE_VIEW_TYPE_2D, all);

@@ -311,6 +311,25 @@ What 10 to 12 do here:
   `pQueuePriorities` may be NULL.
 - **`vkCmdEndRendering2KHR`** is supported.
 
+### Long vectors
+
+`VK_EXT_shader_long_vector` lets shaders use vectors of any number of components, not only two to four. Direct3D's
+Shader Model 6.9 long vectors need it under vkd3d-proton. Metal's vectors have two to four components, so a longer
+one (or a one-component one) becomes `spvVec<T, N>`, an array of N components. Its operators, and the Metal functions
+a shader calls on it, work a component at a time. Like an array, it's aligned as its component type and takes N of
+them, so it matches std430, scalar and std140 buffer layouts. An array of them with a larger stride, as std430 and
+std140 give, has padded elements. `maxVectorComponents` is 1024, Direct3D's limit. Since these are arrays, this is
+not a hardware limit. A vector whose component count is a specialization constant is not supported.
+
+### Shader execution reordering
+
+`VK_EXT_ray_tracing_invocation_reorder` comes with ray tracing pipelines (`MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING=1`).
+Metal has no execution reordering, so `rayTracingInvocationReorderReorderingHint` is
+`VK_RAY_TRACING_INVOCATION_REORDER_MODE_NONE_EXT` and the reorder instructions do nothing. Hit objects work. Tracing
+into one runs the any-hit and intersection shaders. Executing it runs the closest-hit or miss shader. A hit object can
+also be recorded from a ray query or made as a miss. Motion blur variants are not supported, since MoltenVK has no
+motion blur.
+
 ## CPU paths on Apple Silicon
 
 The arm64 package's ARM64X builds have no SSE2, so VKD3D-Proton's and DXVK's SIMD paths run on NEON there: descriptor

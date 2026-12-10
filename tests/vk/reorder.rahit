@@ -1,0 +1,9 @@
+#version 460
+#extension GL_EXT_ray_tracing : require
+struct Payload { uint who; uint value; uint anyhit; uint extra; uint kind; float t; };
+layout(location = 0) rayPayloadInEXT Payload p;
+void main()
+{
+    p.anyhit += 1u;
+    ignoreIntersectionEXT;
+}

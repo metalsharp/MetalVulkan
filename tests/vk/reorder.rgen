@@ -1,0 +1,101 @@
+#version 460
+// VK_EXT_ray_tracing_invocation_reorder: each launch builds a hit object one way, writes what its getters return,
+// then executes it (see reorder.c for the cases and what each should give).
+#extension GL_EXT_ray_tracing : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_shader_invocation_reorder : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+struct Payload { uint who; uint value; uint anyhit; uint extra; uint kind; float t; };
+layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;
+layout(std430, set = 0, binding = 1) buffer Out { uint o[]; };
+layout(location = 0) rayPayloadEXT Payload p;
+layout(location = 0) hitObjectAttributeEXT vec2 bary;
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Record { uint v; };
+
+const uint W = 40;
+void put(uint i, uint v) { o[gl_LaunchIDEXT.x * W + i] = v; }
+void putf(uint i, float v) { put(i, floatBitsToUint(v)); }
+
+void main()
+{
+    uint id = gl_LaunchIDEXT.x;
+    const vec3 dir = vec3(0.0, 0.0, 1.0);
+    hitObjectEXT h;
+    p = Payload(0u, 0u, 0u, 0u, 0u, 0.0);
+    if (id == 0u)       // hits instance 0, triangle 0
+        hitObjectTraceRayEXT(h, tlas, gl_RayFlagsNoneEXT, 0xffu, 0u, 1u, 0u, vec3(-3.5, -0.5, 0.0), 0.1, dir, 100.0, 0);
+    else if (id == 1u)  // hits instance 1 (SBT offset 1), triangle 1
+        hitObjectTraceRayEXT(h, tlas, gl_RayFlagsNoneEXT, 0xffu, 0u, 1u, 0u, vec3(3.5, 0.5, 0.0), 0.1, dir, 100.0, 0);
+    else if (id == 2u)  // misses everything; miss index 1
+        hitObjectTraceRayEXT(h, tlas, gl_RayFlagsOpaqueEXT, 0xffu, 0u, 1u, 1u, vec3(20.0, 0.0, 0.0), 0.1, dir, 100.0, 0);
+    else if (id == 3u)  // instance 2 is not opaque; its any-hit shader ignores the hit, so a miss
+        hitObjectTraceRayEXT(h, tlas, gl_RayFlagsNoneEXT, 0xffu, 0u, 1u, 0u, vec3(0.0, 6.0, 0.0), 0.1, dir, 100.0, 0);
+    else if (id == 4u)
+        hitObjectRecordMissEXT(h, gl_RayFlagsOpaqueEXT, 1u, vec3(1.0, 2.0, 3.0), 0.25, dir, 7.5);
+    else if (id == 5u)
+        hitObjectRecordEmptyEXT(h);
+    else if (id == 6u)  // instance 1, triangle 0, from a ray query, with SBT record 2
+    {
+        rayQueryEXT q;
+        rayQueryInitializeEXT(q, tlas, gl_RayFlagsNoneEXT, 0xffu, vec3(3.25, -0.5, 0.0), 0.1, dir, 100.0);
+        while (rayQueryProceedEXT(q)) {}
+        hitObjectRecordFromQueryEXT(h, q, 2u, 0);
+    }
+    else                // like 0, skipping the closest-hit shader
+        hitObjectTraceRayEXT(h, tlas, gl_RayFlagsSkipClosestHitShaderEXT, 0xffu, 0u, 1u, 0u, vec3(-3.5, -0.5, 0.0), 0.1, dir, 100.0, 0);
+
+    put(0, uint(hitObjectIsHitEXT(h)) | (uint(hitObjectIsMissEXT(h)) << 1) | (uint(hitObjectIsEmptyEXT(h)) << 2));
+    if (!hitObjectIsEmptyEXT(h))
+    {
+        put(1, uint(hitObjectGetInstanceIdEXT(h)));
+        put(2, uint(hitObjectGetInstanceCustomIndexEXT(h)));
+        put(3, uint(hitObjectGetPrimitiveIndexEXT(h)));
+        put(4, uint(hitObjectGetGeometryIndexEXT(h)));
+        put(5, hitObjectGetHitKindEXT(h));
+        put(6, hitObjectGetShaderBindingTableRecordIndexEXT(h));
+        putf(7, hitObjectGetRayTMinEXT(h));
+        putf(8, hitObjectGetRayTMaxEXT(h));
+        put(9, hitObjectGetRayFlagsEXT(h));
+        vec3 wo = hitObjectGetWorldRayOriginEXT(h);
+        vec3 oo = hitObjectGetObjectRayOriginEXT(h);
+        putf(10, wo.x); putf(11, wo.y); putf(12, wo.z);
+        putf(13, oo.x); putf(14, oo.y); putf(15, oo.z);
+        putf(16, hitObjectGetWorldRayDirectionEXT(h).z);
+        putf(17, hitObjectGetObjectRayDirectionEXT(h).z);
+        put(23, Record(hitObjectGetShaderRecordBufferHandleEXT(h)).v);
+    }
+    if (hitObjectIsHitEXT(h))
+    {
+        mat4x3 o2w = hitObjectGetObjectToWorldEXT(h);
+        mat4x3 w2o = hitObjectGetWorldToObjectEXT(h);
+        putf(20, o2w[3].x); putf(21, o2w[3].z); putf(22, w2o[3].x);
+        hitObjectGetAttributesEXT(h, 0);
+        putf(24, bary.x); putf(25, bary.y);
+    }
+    if (id == 3u)
+        put(32, p.anyhit);  // the any-hit shader ran in the trace
+    if (id == 1u)
+    {
+        hitObjectSetShaderBindingTableRecordIndexEXT(h, 0u);
+        put(33, hitObjectGetShaderBindingTableRecordIndexEXT(h));
+    }
+
+    reorderThreadEXT(h);
+    reorderThreadEXT(h, id, 3u);
+    reorderThreadEXT(id, 3u);
+    if (id == 7u)
+        hitObjectReorderExecuteEXT(h, id, 3u, 0);
+    else
+        hitObjectExecuteShaderEXT(h, 0);
+    put(26, p.who); put(27, p.value); put(28, p.anyhit); put(29, p.extra); put(30, p.kind); putf(31, p.t);
+
+    if (id == 7u)       // instance 1 with SBT offset 1: record 2
+    {
+        p = Payload(0u, 0u, 0u, 0u, 0u, 0.0);
+        hitObjectTraceReorderExecuteEXT(h, tlas, gl_RayFlagsNoneEXT, 0xffu, 1u, 1u, 0u, vec3(3.5, 0.5, 0.0), 0.1, dir, 100.0, 0);
+        put(34, p.value);
+        put(35, hitObjectGetShaderBindingTableRecordIndexEXT(h));
+    }
+}
