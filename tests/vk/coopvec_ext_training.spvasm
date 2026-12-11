@@ -1,0 +1,87 @@
+; GPU test for VK_EXT_cooperative_vector (coopvec_ext.c): each workgroup accumulates the outer product of io[0] and
+; io[1].xy into float and float16 matrices.
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability StorageBuffer16BitAccess
+               OpCapability CooperativeVectorEXT
+               OpCapability CooperativeVectorTrainingEXT
+               OpExtension "SPV_EXT_cooperative_vector"
+               OpExtension "SPV_KHR_16bit_storage"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %io %acc %hacc
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %v4farr ArrayStride 16
+               OpDecorate %IO Block
+               OpMemberDecorate %IO 0 Offset 0
+               OpDecorate %io DescriptorSet 0
+               OpDecorate %io Binding 0
+               OpDecorate %farr ArrayStride 4
+               OpDecorate %Acc Block
+               OpMemberDecorate %Acc 0 Offset 0
+               OpDecorate %acc DescriptorSet 0
+               OpDecorate %acc Binding 1
+               OpDecorate %harr ArrayStride 2
+               OpDecorate %HAcc Block
+               OpMemberDecorate %HAcc 0 Offset 0
+               OpDecorate %hacc DescriptorSet 0
+               OpDecorate %hacc Binding 2
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+      %float = OpTypeFloat 32
+       %half = OpTypeFloat 16
+       %uint = OpTypeInt 32 0
+        %int = OpTypeInt 32 1
+        %v4f = OpTypeVector %float 4
+        %v2f = OpTypeVector %float 2
+        %v4h = OpTypeVector %half 4
+        %v2h = OpTypeVector %half 2
+     %uint_0 = OpConstant %uint 0
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+     %uint_4 = OpConstant %uint 4
+     %uint_6 = OpConstant %uint 6
+     %uint_8 = OpConstant %uint 8
+    %uint_16 = OpConstant %uint 16
+    %uint_264 = OpConstant %uint 264
+      %int_0 = OpConstant %int 0
+     %v4farr = OpTypeRuntimeArray %v4f
+         %IO = OpTypeStruct %v4farr
+        %pIO = OpTypePointer StorageBuffer %IO
+         %io = OpVariable %pIO StorageBuffer
+        %pv4 = OpTypePointer StorageBuffer %v4f
+       %farr = OpTypeRuntimeArray %float
+        %Acc = OpTypeStruct %farr
+       %pAcc = OpTypePointer StorageBuffer %Acc
+        %acc = OpVariable %pAcc StorageBuffer
+         %pf = OpTypePointer StorageBuffer %float
+       %harr = OpTypeRuntimeArray %half
+       %HAcc = OpTypeStruct %harr
+      %pHAcc = OpTypePointer StorageBuffer %HAcc
+       %hacc = OpVariable %pHAcc StorageBuffer
+         %ph = OpTypePointer StorageBuffer %half
+               ; A float32 4x2 and a float16 4x2 accumulator.
+       %facc = OpTypeCooperativeVectorMatrixEXT %uint_1 %uint_4 %uint_2 %uint_2
+       %hfacc = OpTypeCooperativeVectorMatrixEXT %uint_0 %uint_4 %uint_2 %uint_2
+     %pfacc = OpTypePointer Function %facc
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+       %keep = OpVariable %pfacc Function
+         %pa = OpAccessChain %pv4 %io %int_0 %uint_0
+          %a = OpLoad %v4f %pa
+         %pb = OpAccessChain %pv4 %io %int_0 %uint_1
+         %b4 = OpLoad %v4f %pb
+          %b = OpVectorShuffle %v2f %b4 %b4 0 1
+         %ah = OpFConvert %v4h %a
+         %bh = OpFConvert %v2h %b
+          %o = OpCooperativeVectorOuterProductEXT %facc %ah %bh
+               OpStore %keep %o
+          %k = OpLoad %facc %keep
+               ; Vulkan accumulates in the training-optimal layout, which ignores the stride, into floats and halfs.
+         %p0 = OpAccessChain %pf %acc %int_0 %uint_0
+               OpCooperativeVectorMatrixAccumulateEXT %p0 %k %uint_3 %uint_3
+         %ho = OpCooperativeVectorOuterProductEXT %hfacc %ah %bh
+         %h0 = OpAccessChain %ph %hacc %int_0 %uint_8
+               OpCooperativeVectorMatrixAccumulateEXT %h0 %ho %uint_3
+               OpReturn
+               OpFunctionEnd

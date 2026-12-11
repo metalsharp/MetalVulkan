@@ -1,0 +1,123 @@
+; GPU test for VK_EXT_cooperative_vector (coopvec_ext.c): invocation x multiplies by matrix x (row-major, then
+; column-major), writing io[2 + x]; both multiply int8 matrices and write the same iio[3].
+               OpCapability Shader
+               OpCapability Int8
+               OpCapability StorageBuffer8BitAccess
+               OpCapability CooperativeVectorEXT
+               OpExtension "SPV_EXT_cooperative_vector"
+               OpExtension "SPV_KHR_8bit_storage"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %mat %imat %io %iio %gid
+               OpExecutionMode %main LocalSize 2 1 1
+               OpDecorate %gid BuiltIn GlobalInvocationId
+               OpDecorate %farr ArrayStride 4
+               OpDecorate %MatBuf Block
+               OpMemberDecorate %MatBuf 0 Offset 0
+               OpMemberDecorate %MatBuf 0 NonWritable
+               OpDecorate %mat DescriptorSet 0
+               OpDecorate %mat Binding 0
+               OpDecorate %carr ArrayStride 1
+               OpDecorate %IMatBuf Block
+               OpMemberDecorate %IMatBuf 0 Offset 0
+               OpMemberDecorate %IMatBuf 0 NonWritable
+               OpDecorate %imat DescriptorSet 0
+               OpDecorate %imat Binding 1
+               OpDecorate %v4farr ArrayStride 16
+               OpDecorate %IO Block
+               OpMemberDecorate %IO 0 Offset 0
+               OpDecorate %io DescriptorSet 0
+               OpDecorate %io Binding 2
+               OpDecorate %v4uarr ArrayStride 16
+               OpDecorate %IIO Block
+               OpMemberDecorate %IIO 0 Offset 0
+               OpDecorate %iio DescriptorSet 0
+               OpDecorate %iio Binding 3
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+      %float = OpTypeFloat 32
+       %uint = OpTypeInt 32 0
+        %int = OpTypeInt 32 1
+      %uchar = OpTypeInt 8 0
+       %bool = OpTypeBool
+        %v4f = OpTypeVector %float 4
+        %v4u = OpTypeVector %uint 4
+        %v4i = OpTypeVector %int 4
+        %v3u = OpTypeVector %uint 3
+     %uint_0 = OpConstant %uint 0
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+     %uint_4 = OpConstant %uint 4
+     %uint_8 = OpConstant %uint 8
+%uint_1000491000 = OpConstant %uint 1000491000
+      %int_0 = OpConstant %int 0
+      %false = OpConstantFalse %bool
+       %true = OpConstantTrue %bool
+       %farr = OpTypeRuntimeArray %float
+     %MatBuf = OpTypeStruct %farr
+       %pMat = OpTypePointer StorageBuffer %MatBuf
+        %mat = OpVariable %pMat StorageBuffer
+         %pf = OpTypePointer StorageBuffer %float
+       %carr = OpTypeRuntimeArray %uchar
+    %IMatBuf = OpTypeStruct %carr
+      %pIMat = OpTypePointer StorageBuffer %IMatBuf
+       %imat = OpVariable %pIMat StorageBuffer
+         %pc = OpTypePointer StorageBuffer %uchar
+     %v4farr = OpTypeRuntimeArray %v4f
+         %IO = OpTypeStruct %v4farr
+        %pIO = OpTypePointer StorageBuffer %IO
+         %io = OpVariable %pIO StorageBuffer
+        %pv4 = OpTypePointer StorageBuffer %v4f
+     %v4uarr = OpTypeRuntimeArray %v4u
+        %IIO = OpTypeStruct %v4uarr
+       %pIIO = OpTypePointer StorageBuffer %IIO
+        %iio = OpVariable %pIIO StorageBuffer
+       %pv4u = OpTypePointer StorageBuffer %v4u
+       %pin3 = OpTypePointer Input %v3u
+        %gid = OpVariable %pin3 Input
+               ; Float32 4x4 and SignedInt8 4x8 matrices for multiplies.
+       %fmat = OpTypeCooperativeVectorMatrixEXT %uint_1 %uint_4 %uint_4 %uint_0
+       %cmat = OpTypeCooperativeVectorMatrixEXT %uint_3 %uint_4 %uint_8 %uint_0
+      %cmat4 = OpTypeCooperativeVectorMatrixEXT %uint_3 %uint_4 %uint_4 %uint_0
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+         %id = OpLoad %v3u %gid
+          %x = OpCompositeExtract %uint %id 0
+               ; Row-major with a stride of 4 floats; the second matrix is column-major, both from element 16 on.
+         %p0 = OpAccessChain %pf %mat %int_0 %uint_0
+         %m0 = OpCooperativeVectorMatrixLoadEXT %fmat %p0 %uint_0 %false %uint_4
+        %p16 = OpAccessChain %pf %mat %int_0 %uint_8
+         %m1 = OpCooperativeVectorMatrixLoadEXT %fmat %p16 %uint_1 %false %uint_4
+        %odd = OpBitwiseAnd %uint %x %uint_1
+       %isod = OpIEqual %bool %odd %uint_1
+          %m = OpSelect %fmat %isod %m1 %m0
+        %pin = OpAccessChain %pv4 %io %int_0 %uint_0
+         %in = OpLoad %v4f %pin
+          %r = OpCooperativeVectorMatrixMulEXT %v4f %m %in %uint_1
+      %pbias = OpAccessChain %pv4 %io %int_0 %uint_1
+       %bias = OpLoad %v4f %pbias
+         %ra = OpCooperativeVectorMatrixMulAddEXT %v4f %m %in %uint_1 %bias
+       %sum = OpFAdd %v4f %r %ra
+       %oidx = OpIAdd %uint %x %uint_2
+       %pout = OpAccessChain %pv4 %io %int_0 %oidx
+               OpStore %pout %sum
+               ; An optimal int8 matrix, transposed, multiplied by packed int8s plus a bias the operands make unsigned.
+               ; Then an unsigned input the operands make signed, which converts to SignedInt8 and clamps.
+         %pc0 = OpAccessChain %pc %imat %int_0 %uint_0
+         %cm = OpCooperativeVectorMatrixLoadEXT %cmat %pc0 %uint_2 %true %uint_0
+       %pin8 = OpAccessChain %pv4u %iio %int_0 %uint_0
+        %in8 = OpLoad %v4u %pin8
+               ; A row-major 4x4 int8 matrix with a stride of 4 bytes, for an unpacked input.
+        %cm4 = OpCooperativeVectorMatrixLoadEXT %cmat4 %pc0 %uint_0 %false %uint_4
+      %pibias = OpAccessChain %pv4u %iio %int_0 %uint_2
+      %ibiasu = OpLoad %v4u %pibias
+      %ibias = OpBitcast %v4i %ibiasu
+        %pk = OpCompositeConstruct %v4u %uint_0 %uint_1 %uint_2 %uint_3
+         %ir = OpCooperativeVectorMatrixMulAddEXT %v4i %cm %pk %uint_1000491000 %ibias MatrixResultSignedComponentsKHR
+         %ir2 = OpCooperativeVectorMatrixMulEXT %v4i %cm4 %in8 %uint_3 MatrixBSignedComponentsKHR|MatrixResultSignedComponentsKHR
+        %isum = OpIAdd %v4i %ir %ir2
+       %iout = OpBitcast %v4u %isum
+      %piout = OpAccessChain %pv4u %iio %int_0 %uint_3
+               OpStore %piout %iout
+               OpReturn
+               OpFunctionEnd
