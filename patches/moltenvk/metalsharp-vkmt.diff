@@ -25797,7 +25797,7 @@ index 45ddd3a4..50930183 100644
  	bool _requiresConstExprSampler;
  };
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm b/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
-index 2b394922..9397c010 100644
+index 2b394922..7d7e05d7 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
 @@ -55,8 +55,10 @@ static uint32_t mvkGetMTLTextureIOSurfaceID(id<MTLTexture> tex) {
@@ -26471,7 +26471,7 @@ index 2b394922..9397c010 100644
  
  		addPresentedHandler(mtlDrwbl, presentInfo, signaler);
  
-@@ -1667,24 +2109,32 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1667,27 +2109,38 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		}
  		if (presentInfo.desiredPresentTime) {
  			[mtlDrwbl presentAtTime: (double)presentInfo.desiredPresentTime * 1.0e-9];
@@ -26486,10 +26486,13 @@ index 2b394922..9397c010 100644
  	// Ensure this image, the drawable, and the present fence are not destroyed while
 -	// awaiting MTLCommandBuffer completion. We retain the drawable separately because
 -	// a new drawable might be acquired by this image by then.
+-	// Signal the fence and notify the swapchain that the present has completed
+-	// from this callback, because the last one or two presentation completion
+-	// callbacks can occasionally stall.
 +	// awaiting MTLCommandBuffer completion. The drawable is retained by the reference taken from this image above.
- 	// Signal the fence and notify the swapchain that the present has completed
- 	// from this callback, because the last one or two presentation completion
- 	// callbacks can occasionally stall.
++	// Signal the fence from this callback, because the last one or two presentation completion
++	// callbacks can occasionally stall. The present completes once the drawable is on screen
++	// (endPresentation()); the swapchain learns here that it will be, to bound a stalled one.
 +	// VK_EXT_present_timing: the present's queue operations end when the MTLCommandBuffer, which waits on the
 +	// semaphores, has run.
  	retain();
@@ -26505,9 +26508,16 @@ index 2b394922..9397c010 100644
  		if (fence) { fence->release(); }
 +		getDevice()->removeResidency(residentDrawableTexture);
  		[mtlDrwbl release];
++		{	// Before release(), which may destroy this image
++			lock_guard<mutex> lock(_detachmentLock);
++			if (_swapchain) { _swapchain->notifyPresentCommandsCompleted(presentInfo); }
++		}
  		release();
- 		if (_swapchain) { _swapchain->notifyPresentComplete(presentInfo); }
-@@ -1706,7 +2156,10 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+-		if (_swapchain) { _swapchain->notifyPresentComplete(presentInfo); }
+ 	}];
+ 
+ 	signal(signaler.semaphore, signaler.semaphoreSignalToken, mtlCmdBuff);
+@@ -1706,7 +2159,10 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		// when an app uses a single semaphore or fence for more than one swapchain image.
  		// Because the semaphore or fence will be signaled by more than one image, it will
  		// get out of sync, and the final use of the image would not be signaled as a result.
@@ -26519,7 +26529,7 @@ index 2b394922..9397c010 100644
  	} else {
  		// If this image is not yet available, extract and signal the first semaphore and fence.
  		MVKSwapchainSignaler signaler;
-@@ -1723,8 +2176,16 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1723,8 +2179,16 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  													   MVKSwapchainSignaler signaler) {
  	beginPresentation(presentInfo);
  
@@ -26536,7 +26546,7 @@ index 2b394922..9397c010 100644
  		endPresentation(presentInfo, signaler, mtlDrwbl.presentedTime * 1.0e9);
  	}];
  #else
-@@ -1734,10 +2195,24 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1734,10 +2198,24 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  #endif
  }
  
@@ -26563,7 +26573,7 @@ index 2b394922..9397c010 100644
  	_beginPresentTime = mvkGetRuntimeNanoseconds();
  	_presentationStartTime = getPerformanceTimestamp();
  }
-@@ -1750,14 +2225,30 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1750,14 +2228,31 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  	// which should be reasonably accurate (sub-ms) to the presentation time. The presentation
  	// time will not be available if the presentation did not actually happen, such as when
  	// running headless, or on a test harness that is not attached to the windowing system.
@@ -26591,11 +26601,12 @@ index 2b394922..9397c010 100644
 +			_swapchain->setPresentStageTime(presentInfo.presentTimingToken, VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_VISIBLE_BIT_EXT,
 +											shown ? actualPresentTime : 0);
 +			_swapchain->endPresentation(presentInfo, _beginPresentTime, actualPresentTime);
++			_swapchain->notifyPresentComplete(presentInfo);		// VK_KHR_present_wait: on screen, or never to be
 +		}
  	}
  
  	// Makes an image available for acquisition by the app.
-@@ -1769,6 +2260,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1769,6 +2264,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  // Releases the CAMetalDrawable underlying this image.
  void MVKPresentableSwapchainImage::releaseMetalDrawable() {
@@ -26604,7 +26615,7 @@ index 2b394922..9397c010 100644
      [_mtlDrawable release];
  	_mtlDrawable = nil;
  }
-@@ -1781,6 +2274,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1781,6 +2278,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  	if ( !_availability.isAvailable ) {
  		signalAndUntrack(_preSignaler);
@@ -26612,7 +26623,7 @@ index 2b394922..9397c010 100644
  		for (auto& sig : _availabilitySignalers) {
  			signalAndUntrack(sig);
  		}
-@@ -1811,6 +2305,21 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1811,6 +2309,21 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  			_mtlTextureHeadless = [[getMTLDevice() newTextureWithDescriptor: mtlTexDesc] retain];	// retained
  		}
@@ -26634,7 +26645,7 @@ index 2b394922..9397c010 100644
  	}
  }
  
-@@ -1819,6 +2328,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1819,6 +2332,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  	releaseMetalDrawable();
  	[_mtlTextureHeadless release];
  	_mtlTextureHeadless = nil;
@@ -26644,7 +26655,7 @@ index 2b394922..9397c010 100644
  	MVKSwapchainImage::destroy();
  }
  
-@@ -1903,6 +2415,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1903,6 +2419,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
              MVKAssert(baseMTLTexture, "Attempting to create an MTLTexture view from a nil base texture.");
              initializeMTLTexture(newMTLTextureFromBaseMTLTexture(baseMTLTexture)); // retained
@@ -26652,7 +26663,7 @@ index 2b394922..9397c010 100644
          }
          return _mtlTexture;
      } else {
-@@ -1911,6 +2424,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1911,6 +2428,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  }
  
  bool MVKImageViewPlane::matchesMTLTextureViewBase(id<MTLTexture> mtlTexture) {
@@ -26662,7 +26673,7 @@ index 2b394922..9397c010 100644
      id<MTLTexture> cachedBaseMTLTexture = mvkGetBaseMTLTexture(_mtlTexture);
      if (cachedBaseMTLTexture == mtlTexture) { return true; }
  
-@@ -1949,7 +2465,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1949,7 +2469,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
      return newMTLTextureFromBaseMTLTexture(_imageView->_image->getMTLTexture(_planeIndex));
  }
  
@@ -26671,7 +26682,7 @@ index 2b394922..9397c010 100644
      MVKAssert(baseMTLTexture, "Attempting to create an MTLTexture view from a nil base texture.");
      if ( !baseMTLTexture ) { return nil; }
  
-@@ -2025,7 +2541,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2025,7 +2545,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
      }
      [aliasTex release];
      return texView;
@@ -26680,7 +26691,7 @@ index 2b394922..9397c010 100644
  
  
  #pragma mark Construction
-@@ -2202,6 +2718,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2202,6 +2722,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		[tex release];
  		_mtlTexture = nil;
  	}
@@ -26689,7 +26700,7 @@ index 2b394922..9397c010 100644
  }
  
  MVKImageViewPlane::~MVKImageViewPlane() {
-@@ -2292,6 +2810,12 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2292,6 +2814,12 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  				if (mvkAreAllFlagsEnabled(_usage, newUsage)) { _usage = newUsage; }
  				break;
  			}
@@ -26702,7 +26713,7 @@ index 2b394922..9397c010 100644
              /* case VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO_KHR: {
                  const VkSamplerYcbcrConversionInfoKHR* sampConvInfo = (const VkSamplerYcbcrConversionInfoKHR*)next;
                  break;
-@@ -2327,6 +2851,29 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2327,6 +2855,29 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		_subresourceRange.layerCount = imgLayerCnt - _subresourceRange.baseArrayLayer;
  	}
  
@@ -26732,7 +26743,7 @@ index 2b394922..9397c010 100644
  	auto& mtlFeats = getMetalFeatures();
  	bool isAttachment = mvkIsAnyFlagEnabled(_usage, (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
  													 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-@@ -2570,6 +3117,31 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
+@@ -2570,6 +3121,31 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
  
  	_requiresConstExprSampler = (pCreateInfo->compareEnable && !getMetalFeatures().depthSampleCompare) || _ycbcrConversion;
  
@@ -26764,7 +26775,7 @@ index 2b394922..9397c010 100644
  	@autoreleasepool {
  		auto mtlDev = getMTLDevice();
  		@synchronized (mtlDev) {
-@@ -2579,7 +3151,7 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
+@@ -2579,7 +3155,7 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
  
  	device->getLiveResources().add(_mtlSamplerState);
  
@@ -26773,7 +26784,7 @@ index 2b394922..9397c010 100644
  }
  
  static MSLSamplerMipFilter getSpvMipFilterFromVkMipMode(VkSamplerMipmapMode vkMipMode) {
-@@ -2638,27 +3210,30 @@ static MSLSamplerBorderColor getSpvBorderColorFromVkBorderColor(VkBorderColor vk
+@@ -2638,27 +3214,30 @@ static MSLSamplerBorderColor getSpvBorderColorFromVkBorderColor(VkBorderColor vk
  	}
  }
  
@@ -37699,18 +37710,19 @@ index 3aa44a44..2f8217eb 100644
  }
 -
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.h b/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.h
-index 1665b514..40cb67aa 100644
+index 1665b514..2f652b46 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.h
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.h
-@@ -22,6 +22,7 @@
+@@ -22,6 +22,8 @@
  #include "MVKImage.h"
  #include "MVKSmallVector.h"
  #include <mutex>
++#include <chrono>
 +#include <deque>
  
  #import <Metal/Metal.h>
  
-@@ -94,6 +95,35 @@ public:
+@@ -94,6 +96,35 @@ public:
  	/** VK_GOOGLE_display_timing - returns past presentation times */
  	VkResult getPastPresentationTiming(uint32_t *pCount, VkPastPresentationTimingGOOGLE *pPresentationTimings);
  
@@ -37746,9 +37758,11 @@ index 1665b514..40cb67aa 100644
  	/** Waits for the swapchain present ID to meet or exceed the provided ID. */
  	VkResult waitForPresent(const VkPresentWait2InfoKHR* pWaitInfo);
  
-@@ -125,6 +155,12 @@ protected:
+@@ -124,7 +155,14 @@ protected:
+ 	void beginPresentation(const MVKImagePresentInfo& presentInfo);
  	void endPresentation(const MVKImagePresentInfo& presentInfo, uint64_t beginPresentTime, uint64_t actualPresentTime = 0);
  	void notifyPresentComplete(const MVKImagePresentInfo& presentInfo);
++	void notifyPresentCommandsCompleted(const MVKImagePresentInfo& presentInfo);
  	void forceUnpresentedImageCompletion();
 +	void initMetalFXSpatialScaler(const VkSwapchainCreateInfoKHR* pCreateInfo);
 +	void encodeMetalFXSpatialScale(id<MTLTexture> mtlTexture, id<CAMetalDrawable> mtlDrawable, id<MTLCommandBuffer> mtlCmdBuff);
@@ -37759,7 +37773,7 @@ index 1665b514..40cb67aa 100644
  
  	MVKSurface* _surface = nullptr;
      MVKWatermark* _licenseWatermark = nullptr;
-@@ -134,6 +170,27 @@ protected:
+@@ -134,9 +172,35 @@ protected:
  	VkPastPresentationTimingGOOGLE _presentTimingHistory[kMaxPresentationHistory];
  	std::atomic<uint64_t> _currentAcquisitionID = 0;
  	std::mutex _presentHistoryLock;
@@ -37786,8 +37800,17 @@ index 1665b514..40cb67aa 100644
 +	uint32_t _presentTimingQueueSize = 0;
  	std::mutex _currentPresentIdMutex;
  	std::condition_variable _currentPresentIdCondVar;
- 	uint64_t _currentPresentId = 0;
-@@ -145,4 +202,19 @@ protected:
+-	uint64_t _currentPresentId = 0;
++	uint64_t _currentPresentId = 0;		// The last present shown, under _currentPresentIdMutex
++	// MetalSharp: the last present whose MTLCommandBuffer has completed, and when, under _currentPresentIdMutex. A
++	// present wait also ends kMVKPresentWaitFallback after that, should the drawable's presented handler stall.
++	static constexpr std::chrono::milliseconds kMVKPresentWaitFallback{100};
++	uint64_t _completedPresentId = 0;
++	std::chrono::steady_clock::time_point _completedPresentTime;
+ 	uint64_t _lastFrameTime = 0;
+ 	VkExtent2D _imageExtent = {0, 0};
+ 	std::atomic<uint32_t> _unpresentedImageCount = 0;
+@@ -145,4 +209,19 @@ protected:
  	uint32_t _presentHistoryIndex = 0;
  	uint32_t _presentHistoryHeadIndex = 0;
  	bool _isDeliberatelyScaled = false;
@@ -37808,7 +37831,7 @@ index 1665b514..40cb67aa 100644
 +	bool _metalFXRequested = false;
  };
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.mm b/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.mm
-index 4c908669..47f4fde1 100644
+index 4c908669..bdd20d2f 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.mm
 @@ -26,10 +26,12 @@
@@ -37898,7 +37921,7 @@ index 4c908669..47f4fde1 100644
  VkResult MVKSwapchain::getPastPresentationTiming(uint32_t *pCount, VkPastPresentationTimingGOOGLE *pPresentationTimings) {
  	if (_device->getConfigurationResult() != VK_SUCCESS) { return _device->getConfigurationResult(); }
  
-@@ -243,11 +276,168 @@
+@@ -243,19 +276,234 @@
  	return res;
  }
  
@@ -38053,23 +38076,39 @@ index 4c908669..47f4fde1 100644
 +// MetalSharp: a timeout too long for std::chrono::nanoseconds and the steady clock, UINT64_MAX in particular (which
 +// DXVK and VKD3D-Proton pass), waits without a deadline. Converted as it is, it is negative, and the wait returned
 +// VK_TIMEOUT at once, so a present wait did not wait at all.
++// A present is complete once its drawable is on screen (notifyPresentComplete()), or kMVKPresentWaitFallback after its
++// MTLCommandBuffer completed if its presented handler has not run by then (notifyPresentCommandsCompleted()).
  VkResult MVKSwapchain::waitForPresent(const VkPresentWait2InfoKHR* pWaitInfo) {
++	using namespace std::chrono;
  	std::unique_lock lock(_currentPresentIdMutex);
 -	const auto success = _currentPresentIdCondVar.wait_for(lock, std::chrono::nanoseconds(pWaitInfo->timeout), [this, pWaitInfo] {
-+	auto isDone = [this, pWaitInfo] {
- 		return _currentPresentId >= pWaitInfo->presentId || getConfigurationResult() == VK_ERROR_OUT_OF_DATE_KHR;
+-		return _currentPresentId >= pWaitInfo->presentId || getConfigurationResult() == VK_ERROR_OUT_OF_DATE_KHR;
 -	});
-+	};
-+	bool success = true;
-+	if (pWaitInfo->timeout >= (uint64_t)std::numeric_limits<int64_t>::max() / 2) {
-+		_currentPresentIdCondVar.wait(lock, isDone);
-+	} else {
-+		success = _currentPresentIdCondVar.wait_for(lock, std::chrono::nanoseconds(pWaitInfo->timeout), isDone);
+-	if (getConfigurationResult() == VK_ERROR_OUT_OF_DATE_KHR) return VK_ERROR_OUT_OF_DATE_KHR;
+-	return success ? VK_SUCCESS : VK_TIMEOUT;
++	bool hasDeadline = pWaitInfo->timeout < (uint64_t)std::numeric_limits<int64_t>::max() / 2;
++	auto deadline = steady_clock::now() + nanoseconds(hasDeadline ? pWaitInfo->timeout : 0);
++	while (true) {
++		if (getConfigurationResult() == VK_ERROR_OUT_OF_DATE_KHR) { return VK_ERROR_OUT_OF_DATE_KHR; }
++		if (_currentPresentId >= pWaitInfo->presentId) { return VK_SUCCESS; }
++
++		auto now = steady_clock::now();
++		bool hasFallback = _completedPresentId >= pWaitInfo->presentId;
++		auto fallback = _completedPresentTime + kMVKPresentWaitFallback;
++		if (hasFallback && now >= fallback) { return VK_SUCCESS; }
++		if (hasDeadline && now >= deadline) { return VK_TIMEOUT; }
++
++		if (hasFallback) {
++			_currentPresentIdCondVar.wait_until(lock, hasDeadline ? std::min(deadline, fallback) : fallback);
++		} else if (hasDeadline) {
++			_currentPresentIdCondVar.wait_until(lock, deadline);
++		} else {
++			_currentPresentIdCondVar.wait(lock);
++		}
 +	}
- 	if (getConfigurationResult() == VK_ERROR_OUT_OF_DATE_KHR) return VK_ERROR_OUT_OF_DATE_KHR;
- 	return success ? VK_SUCCESS : VK_TIMEOUT;
  }
-@@ -256,6 +446,52 @@
+ 
+ void MVKSwapchain::beginPresentation(const MVKImagePresentInfo& presentInfo) {
  	_unpresentedImageCount++;
  }
  
@@ -38122,7 +38161,40 @@ index 4c908669..47f4fde1 100644
  void MVKSwapchain::endPresentation(const MVKImagePresentInfo& presentInfo, uint64_t beginPresentTime, uint64_t actualPresentTime) {
  	_unpresentedImageCount--;
  
-@@ -425,6 +661,14 @@ static inline CIE1931XY VkXYColorEXTToCIE1931XY(VkXYColorEXT xy) {
+@@ -277,6 +525,7 @@
+ 	_presentHistoryIndex = (_presentHistoryIndex + 1) % kMaxPresentationHistory;
+ }
+ 
++// VK_KHR_present_wait: a present is complete when its drawable is on screen, called from its presented handler.
+ void MVKSwapchain::notifyPresentComplete(const MVKImagePresentInfo& presentInfo) {
+ 	if (presentInfo.presentId != 0) {
+ 		std::unique_lock pidLock(_currentPresentIdMutex);
+@@ -285,6 +534,24 @@
+ 	}
+ }
+ 
++// MetalSharp: the present's MTLCommandBuffer has completed. Its drawable is with Core Animation, to be shown at a
++// coming refresh, which is when the present completes. Presented handlers can stall (forceUnpresentedImageCompletion()),
++// so a present wait also ends a while after this (waitForPresent()). MVK_CONFIG_PRESENT_WAIT_AT_GPU_COMPLETION=1
++// completes presents here instead, as MoltenVK did: a present wait then ends before the frame is shown.
++void MVKSwapchain::notifyPresentCommandsCompleted(const MVKImagePresentInfo& presentInfo) {
++	static const bool completeAtGPU = mvkGetEnvVarNumber("MVK_CONFIG_PRESENT_WAIT_AT_GPU_COMPLETION", 0) != 0;
++	if (completeAtGPU) {
++		notifyPresentComplete(presentInfo);
++	} else if (presentInfo.presentId != 0) {
++		std::unique_lock pidLock(_currentPresentIdMutex);
++		if (presentInfo.presentId > _completedPresentId) {
++			_completedPresentId = presentInfo.presentId;
++			_completedPresentTime = std::chrono::steady_clock::now();
++		}
++		_currentPresentIdCondVar.notify_all();
++	}
++}
++
+ // Because of a regression in Metal, the most recent one or two presentations may not complete
+ // and call back. To work around this, if there are any uncompleted presentations, change the
+ // drawableSize of the CAMetalLayer, which will trigger presentation completion and callbacks.
+@@ -425,6 +692,14 @@ static inline CIE1931XY VkXYColorEXTToCIE1931XY(VkXYColorEXT xy) {
  
  	_isDeliberatelyScaled = pScalingInfo && pScalingInfo->scalingBehavior;
  
@@ -38137,7 +38209,7 @@ index 4c908669..47f4fde1 100644
  	// Set the list of present modes that can be specified in a queue
  	// present submission without causing the swapchain to be rebuilt.
  	if (pPresentModesInfo) {
-@@ -437,8 +681,10 @@ static inline CIE1931XY VkXYColorEXTToCIE1931XY(VkXYColorEXT xy) {
+@@ -437,8 +712,10 @@ static inline CIE1931XY VkXYColorEXTToCIE1931XY(VkXYColorEXT xy) {
  	uint32_t imgCnt = mvkClamp(pCreateInfo->minImageCount,
  							   mtlFeats.minSwapchainImageCount,
  							   mtlFeats.maxSwapchainImageCount);
@@ -38148,7 +38220,7 @@ index 4c908669..47f4fde1 100644
  }
  
  // kCAGravityResize is the Metal default
-@@ -499,7 +745,7 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
+@@ -499,7 +776,7 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
  	}
  
  	auto minMagFilter = getMVKConfig().swapchainMinMagFilterUseNearest ? kCAFilterNearest : kCAFilterLinear;
@@ -38157,7 +38229,7 @@ index 4c908669..47f4fde1 100644
  	mtlLayer.device = getMTLDevice();
  	mtlLayer.pixelFormat = getPixelFormats()->getMTLPixelFormat(pCreateInfo->imageFormat);
  	mtlLayer.maximumDrawableCount = imgCnt;
-@@ -511,7 +757,8 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
+@@ -511,7 +788,8 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
  																			  VK_IMAGE_USAGE_TRANSFER_DST_BIT |
  																			  VK_IMAGE_USAGE_SAMPLED_BIT |
  																			  VK_IMAGE_USAGE_STORAGE_BIT)) &&
@@ -38167,7 +38239,7 @@ index 4c908669..47f4fde1 100644
  
  	if (pCreateInfo->compositeAlpha != VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR) {
  		mtlLayer.opaque = pCreateInfo->compositeAlpha == VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-@@ -658,5 +905,118 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
+@@ -658,5 +936,118 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
  
  MVKSwapchain::~MVKSwapchain() {
      if (_licenseWatermark) { _licenseWatermark->destroy(); }
