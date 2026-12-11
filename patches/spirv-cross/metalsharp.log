@@ -1,3 +1,7 @@
+074a13c7 MSL: Vertex inputs with no attribute read (0, 0, 0, 1)
+fea8f747 MSL: Viewport Z and reversed depth emulation in mesh shaders
+9dbd7439 MSL: Store to padded std140 members through buffer device addresses as device
+5873db48 MSL: Geometry stage DrawInfo carries the primitive restart index
 85e0c1e3 MSL: Specialization constant composites made of others
 a4a62774 MSL: SPV_EXT_cooperative_vector
 e2914ea4 Replicated composites of structs, arrays of arrays and cooperative matrices
@@ -31,28 +35,4 @@ a940c28f MSL: Fix ambiguous maybe_get call on MSVC
 6fdd31e8 MSL: Add cooperative matrix spec constant and access chain tests
 4f18d6b7 MSL: Support spec constant scope and dimensions for cooperative matrices
 38b167ca MSL: Pass emulated sampler reduction words to helper functions
-c46f8249 MSL: mesh outputs that are arrays per vertex or primitive take their element
-f657a8bd MSL: read an out-of-range constant buffer element from the zero constant only when the access ends on it
-d75b80a3 MSL: Don't pack shared-location outputs of a vertex shader for tessellation
-19ebf451 MSL: Pass emulated image view min LOD words to helper functions
-2410ed91 MSL: interpolate_at_offset_exact: offsets from the pixel center move by exactly 1/2
-93e30bad MSL: geometry shader points, cut adjacency strips and multiple streams
-96e13b88 MSL: an image view's emulated minimum LOD clamps comparisons too
-c63575e9 MSL: 64-bit image atomics that would not change the texel skip the lock
-1d8a1847 MSL: batch geometry shader input primitives; strip restarts
-d794b256 MSL: 64-bit atomics without the lock table where the shader allows it
-94ba692c MSL: emulate image views' minimum LOD from the argument buffer
-4ad57731 MSL: emulate sampler LOD bias from the argument buffer's sampler word
-5367f93a MSL: the barycentric note names the Apple M6 it was measured on
-b0e39a86 MSL: fract of an infinity is NaN
-3f9f4645 MSL: perspective barycentrics get a position input; both barycentrics on MSL 4
-3b3185ac MSL: a mesh shader's position output of its own is flipped as a block's is
-e950a5c3 MSL: a helper or 64-bit atomic found in a pass is forward progress
-700a49c9 MSL: a geometry shader's input takes the vertex stage's output narrowed or padded to its own type
-1b02175f MSL: count the zero-constant helper as forward progress
-98f4cf10 MSL: a constant buffer row out of its range is read from a zero constant: the bounds check selects the address
-6cd34983 MSL: packed geometry shader payload inputs, and PerVertexKHR fragment inputs (VKD3D-Proton-MacOS#11)
-ed12e7c5 MSL: workgroup memory zero-initialization strides by the declared workgroup size, without declaring gl_WorkGroupSize. Declaring it (the previous fix) turned a LocalSizeId workgroup size into a WorkgroupSize constant composite, which MoltenVK read as specialization constants and a threadgroup of 1 thread: DXVK compute shaders with groupshared memory ran one thread per group
-42a7589f MSL: zero-initialized workgroup memory declares gl_WorkGroupSize. emit_workgroup_initialization() strides by gl_WorkGroupSize, but the builtin was only added for emulated subgroups, so a compute shader with zero-initialized groupshared memory and no use of WorkgroupSize of its own failed to compile (Sons of the Forest: 13 compute shaders on DXVK 3.1, which zero-initializes D3D11 groupshared memory)
-ab0cb152 MSL: a function parameter standing for a global descriptor array takes the global's size. A runtime array is sized per resource binding, which only the global's ID has, so a function taking an argument buffer's sized sampler array declared it as an undeclared spvDescriptorArray<sampler>: DXVK 3.1's present shader (composite_image and sc_rgb_to_output take its global s_samplers heap) failed to compile and nothing was ever presented
-80a180ca MetalSharp SPIRV-Cross (patches/spirv-cross/metalsharp.diff)
+db4fa931 MetalSharp SPIRV-Cross (patches/spirv-cross/metalsharp.diff)
