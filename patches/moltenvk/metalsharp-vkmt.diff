@@ -38745,6 +38745,1032 @@ index b15e6b8a..1313fd09 100644
  	_maxConcurrency = maxConCurr;
  }
 -
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKVideo.h b/MoltenVK/MoltenVK/GPUObjects/MVKVideo.h
+new file mode 100644
+index 00000000..d2bb78f4
+--- /dev/null
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKVideo.h
+@@ -0,0 +1,230 @@
++/*
++ * MVKVideo.h
++ *
++ * Copyright (c) 2015-2026 The Brenwill Workshop Ltd. (http://www.brenwill.com)
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include "MVKDevice.h"
++#include "MVKCommand.h"
++#include "MVKSmallVector.h"
++#include <mutex>
++#include <unordered_map>
++#include <vector>
++
++#import <Metal/Metal.h>
++
++// Vulkan Video decoding (VK_KHR_video_queue, VK_KHR_video_decode_queue, VK_KHR_video_decode_h264) through
++// VideoToolbox. A decode is CPU work in the middle of the queue's GPU work: the Metal command buffer signals an event,
++// then waits for a second value of it. The signal wakes a listener that hands the slices to a VTDecompressionSession,
++// which keeps its own decoded picture buffer, then blits the picture into the Vulkan image and signals the second value.
++// VideoToolbox decodes in decode order, as Vulkan does; the app's DPB images receive a copy of each picture they set up.
++
++typedef struct OpaqueVTDecompressionSession* VTDecompressionSessionRef;
++typedef const struct opaqueCMFormatDescription* CMFormatDescriptionRef;
++typedef struct __CVBuffer* CVImageBufferRef;
++
++class MVKImageView;
++class MVKBuffer;
++
++
++#pragma mark -
++#pragma mark Capabilities
++
++/** Validates a video profile: VK_SUCCESS, or the VK_ERROR_VIDEO_* or VK_ERROR_*_NOT_SUPPORTED_KHR error for it. */
++VkResult mvkValidateVideoProfile(const VkVideoProfileInfoKHR* pVideoProfile);
++
++/** vkGetPhysicalDeviceVideoCapabilitiesKHR. */
++VkResult mvkGetVideoCapabilities(MVKPhysicalDevice* physicalDevice, const VkVideoProfileInfoKHR* pVideoProfile,
++								 VkVideoCapabilitiesKHR* pCapabilities);
++
++/** vkGetPhysicalDeviceVideoFormatPropertiesKHR. */
++VkResult mvkGetVideoFormatProperties(MVKPhysicalDevice* physicalDevice, const VkPhysicalDeviceVideoFormatInfoKHR* pVideoFormatInfo,
++									 uint32_t* pVideoFormatPropertyCount, VkVideoFormatPropertiesKHR* pVideoFormatProperties);
++
++
++#pragma mark -
++#pragma mark MVKVideoSessionParameters
++
++/** H.264 parameter sets, kept as the NAL units VideoToolbox reads. */
++class MVKVideoSessionParameters : public MVKVulkanAPIDeviceObject {
++
++public:
++	VkObjectType getVkObjectType() override { return VK_OBJECT_TYPE_VIDEO_SESSION_PARAMETERS_KHR; }
++	VkDebugReportObjectTypeEXT getVkDebugReportObjectType() override { return VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT; }
++
++	VkResult update(const VkVideoSessionParametersUpdateInfoKHR* pUpdateInfo);
++
++	/**
++	 * Returns the parameter sets a picture with the given SPS reads: the SPS, then every PPS that refers to it, as NAL
++	 * units without start codes. Returns false if there is no such SPS.
++	 */
++	bool getParameterSets(uint8_t spsId, std::vector<std::vector<uint8_t>>& nalUnits, bool& fullRange);
++
++	MVKVideoSessionParameters(MVKDevice* device, const VkVideoSessionParametersCreateInfoKHR* pCreateInfo);
++
++protected:
++	struct SPS {
++		std::vector<uint8_t> nal;
++		uint8_t chromaFormatIdc = 1;
++		bool fullRange = false;
++	};
++	struct PPS {
++		StdVideoH264PictureParameterSet pps;
++		StdVideoH264ScalingLists scalingLists;
++	};
++
++	void propagateDebugName() override {}
++	void add(const VkVideoDecodeH264SessionParametersAddInfoKHR* pAddInfo);
++
++	std::mutex _lock;
++	std::unordered_map<uint8_t, SPS> _sps;
++	std::unordered_map<uint8_t, PPS> _pps;
++};
++
++
++#pragma mark -
++#pragma mark MVKVideoSession
++
++/** A plane-by-plane copy of a decoded picture into an image's layer. */
++struct MVKVideoPictureTarget {
++	id<MTLTexture> planes[2] = { nil, nil };
++	uint32_t slice = 0;
++	VkOffset2D offset = {};
++	VkExtent2D extent = {};
++};
++
++/** One decode: the picture's slices and parameter sets, and where the picture goes. */
++struct MVKVideoDecodeJob {
++	const uint8_t* bitstream = nullptr;			// In a temporary shared buffer the command buffer keeps alive.
++	size_t bitstreamSize = 0;
++	std::vector<uint32_t> sliceOffsets;
++	std::vector<std::vector<uint8_t>> parameterSets;
++	bool fullRange = false;
++	MVKSmallVector<MVKVideoPictureTarget, 2> targets;
++};
++
++class MVKVideoSession : public MVKVulkanAPIDeviceObject {
++
++public:
++	VkObjectType getVkObjectType() override { return VK_OBJECT_TYPE_VIDEO_SESSION_KHR; }
++	VkDebugReportObjectTypeEXT getVkDebugReportObjectType() override { return VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT; }
++
++	VkResult getConfigurationResult() { return _configurationResult; }
++
++	VkResult getMemoryRequirements(uint32_t* pMemoryRequirementsCount, VkVideoSessionMemoryRequirementsKHR* pMemoryRequirements);
++
++	/** Encodes a decode into the command encoder's Metal command buffer. */
++	void encodeDecode(MVKCommandEncoder* cmdEncoder, MVKVideoDecodeJob&& job);
++
++	/** Encodes a reset: the pictures decoded so far are no longer references. */
++	void encodeReset(MVKCommandEncoder* cmdEncoder);
++
++	void destroy() override;
++
++	MVKVideoSession(MVKDevice* device, const VkVideoSessionCreateInfoKHR* pCreateInfo);
++
++	~MVKVideoSession() override;
++
++	/** Called by VideoToolbox with each decoded picture. */
++	void pictureDecoded(OSStatus status, CVImageBufferRef imageBuffer);
++
++protected:
++	void propagateDebugName() override {}
++	void encodeWork(MVKCommandEncoder* cmdEncoder, void (^work)(id<MTLSharedEvent> event, uint64_t doneValue));
++	void decode(const MVKVideoDecodeJob& job, id<MTLSharedEvent> event, uint64_t doneValue);
++	bool prepareSession(const MVKVideoDecodeJob& job);
++	void releaseSession();
++
++	VkResult _configurationResult = VK_SUCCESS;
++	dispatch_queue_t _queue = nullptr;
++	MTLSharedEventListener* _listener = nil;
++	id<MTLCommandQueue> _mtlQueue = nil;
++
++	// Used only on _queue.
++	VTDecompressionSessionRef _vtSession = nullptr;
++	CMFormatDescriptionRef _formatDesc = nullptr;
++	std::vector<std::vector<uint8_t>> _parameterSets;
++	bool _fullRange = false;
++	CVImageBufferRef _decoded = nullptr;
++};
++
++
++#pragma mark -
++#pragma mark Commands
++
++/** vkCmdBeginVideoCodingKHR: binds the session and parameters for the video commands after it. */
++class MVKCmdBeginVideoCoding : public MVKCommand {
++
++public:
++	VkResult setContent(MVKCommandBuffer* cmdBuff, const VkVideoBeginCodingInfoKHR* pBeginInfo);
++	void encode(MVKCommandEncoder* cmdEncoder) override {}
++
++protected:
++	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
++};
++
++/** vkCmdEndVideoCodingKHR. */
++class MVKCmdEndVideoCoding : public MVKCommand {
++
++public:
++	VkResult setContent(MVKCommandBuffer* cmdBuff, const VkVideoEndCodingInfoKHR* pEndCodingInfo);
++	void encode(MVKCommandEncoder* cmdEncoder) override {}
++
++protected:
++	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
++};
++
++/** vkCmdControlVideoCodingKHR: a reset drops the session's reference pictures. */
++class MVKCmdControlVideoCoding : public MVKCommand {
++
++public:
++	VkResult setContent(MVKCommandBuffer* cmdBuff, const VkVideoCodingControlInfoKHR* pCodingControlInfo);
++	void encode(MVKCommandEncoder* cmdEncoder) override;
++
++protected:
++	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
++
++	MVKVideoSession* _session = nullptr;
++	bool _reset = false;
++};
++
++/** vkCmdDecodeVideoKHR. */
++class MVKCmdDecodeVideo : public MVKCommand {
++
++public:
++	VkResult setContent(MVKCommandBuffer* cmdBuff, const VkVideoDecodeInfoKHR* pDecodeInfo);
++	void encode(MVKCommandEncoder* cmdEncoder) override;
++
++protected:
++	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
++
++	struct Picture {
++		MVKImageView* imageView = nullptr;
++		uint32_t baseArrayLayer = 0;
++		VkOffset2D offset = {};
++		VkExtent2D extent = {};
++	};
++
++	MVKVideoSession* _session = nullptr;
++	MVKVideoSessionParameters* _parameters = nullptr;
++	MVKBuffer* _srcBuffer = nullptr;
++	VkDeviceSize _srcOffset = 0;
++	VkDeviceSize _srcRange = 0;
++	MVKSmallVector<uint32_t, 8> _sliceOffsets;
++	MVKSmallVector<Picture, 2> _pictures;	// The output picture, then the setup picture if it is another.
++	uint8_t _spsId = 0;
++};
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKVideo.mm b/MoltenVK/MoltenVK/GPUObjects/MVKVideo.mm
+new file mode 100644
+index 00000000..8fdbaea2
+--- /dev/null
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKVideo.mm
+@@ -0,0 +1,784 @@
++/*
++ * MVKVideo.mm
++ *
++ * Copyright (c) 2015-2026 The Brenwill Workshop Ltd. (http://www.brenwill.com)
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "MVKVideo.h"
++#include "MVKBuffer.h"
++#include "MVKImage.h"
++#include "MVKCommandBuffer.h"
++#include "MVKCommandPool.h"
++#include "MVKFoundation.h"
++#include <algorithm>
++
++#import <VideoToolbox/VideoToolbox.h>
++#import <CoreMedia/CoreMedia.h>
++#import <CoreVideo/CoreVideo.h>
++
++using namespace std;
++
++
++#pragma mark -
++#pragma mark Capabilities
++
++static const VkExtensionProperties kMVKH264DecodeStdVersion = {
++	VK_STD_VULKAN_VIDEO_CODEC_H264_DECODE_EXTENSION_NAME, VK_STD_VULKAN_VIDEO_CODEC_H264_DECODE_SPEC_VERSION
++};
++
++// VideoToolbox decodes 8-bit 4:2:0 progressive H.264: Constrained Baseline, Main and High.
++VkResult mvkValidateVideoProfile(const VkVideoProfileInfoKHR* pVideoProfile) {
++	if ( !pVideoProfile || pVideoProfile->videoCodecOperation != VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR ) {
++		return VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR;
++	}
++	if (pVideoProfile->chromaSubsampling != VK_VIDEO_CHROMA_SUBSAMPLING_420_BIT_KHR ||
++		pVideoProfile->lumaBitDepth != VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR ||
++		pVideoProfile->chromaBitDepth != VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR) {
++		return VK_ERROR_VIDEO_PROFILE_FORMAT_NOT_SUPPORTED_KHR;
++	}
++	const VkVideoDecodeH264ProfileInfoKHR* h264Profile = nullptr;
++	for (const auto* next = (const VkBaseInStructure*)pVideoProfile->pNext; next; next = next->pNext) {
++		if (next->sType == VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_PROFILE_INFO_KHR) { h264Profile = (const VkVideoDecodeH264ProfileInfoKHR*)next; }
++	}
++	if ( !h264Profile ) { return VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR; }
++	if (h264Profile->pictureLayout != VK_VIDEO_DECODE_H264_PICTURE_LAYOUT_PROGRESSIVE_KHR) {
++		return VK_ERROR_VIDEO_PICTURE_LAYOUT_NOT_SUPPORTED_KHR;
++	}
++	switch (h264Profile->stdProfileIdc) {
++		case STD_VIDEO_H264_PROFILE_IDC_BASELINE:
++		case STD_VIDEO_H264_PROFILE_IDC_MAIN:
++		case STD_VIDEO_H264_PROFILE_IDC_HIGH:
++			return VK_SUCCESS;
++		default:
++			return VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR;
++	}
++}
++
++VkResult mvkGetVideoCapabilities(MVKPhysicalDevice* physicalDevice, const VkVideoProfileInfoKHR* pVideoProfile,
++								 VkVideoCapabilitiesKHR* pCapabilities) {
++	VkResult rslt = mvkValidateVideoProfile(pVideoProfile);
++	if (rslt != VK_SUCCESS) { return rslt; }
++
++	// DPB slots may be layers of one image or separate images: each picture is a copy.
++	pCapabilities->flags = VK_VIDEO_CAPABILITY_SEPARATE_REFERENCE_IMAGES_BIT_KHR;
++	pCapabilities->minBitstreamBufferOffsetAlignment = 1;
++	pCapabilities->minBitstreamBufferSizeAlignment = 1;
++	pCapabilities->pictureAccessGranularity = { 16, 16 };
++	pCapabilities->minCodedExtent = { 16, 16 };
++	pCapabilities->maxCodedExtent = { 4096, 4096 };
++	pCapabilities->maxDpbSlots = 17;
++	pCapabilities->maxActiveReferencePictures = 16;
++	pCapabilities->stdHeaderVersion = kMVKH264DecodeStdVersion;
++	for (auto* next = (VkBaseOutStructure*)pCapabilities->pNext; next; next = next->pNext) {
++		switch (next->sType) {
++			case VK_STRUCTURE_TYPE_VIDEO_DECODE_CAPABILITIES_KHR:
++				((VkVideoDecodeCapabilitiesKHR*)next)->flags = (VK_VIDEO_DECODE_CAPABILITY_DPB_AND_OUTPUT_COINCIDE_BIT_KHR |
++																 VK_VIDEO_DECODE_CAPABILITY_DPB_AND_OUTPUT_DISTINCT_BIT_KHR);
++				break;
++			case VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_CAPABILITIES_KHR: {
++				auto* h264Caps = (VkVideoDecodeH264CapabilitiesKHR*)next;
++				h264Caps->maxLevelIdc = STD_VIDEO_H264_LEVEL_IDC_5_2;
++				h264Caps->fieldOffsetGranularity = { 0, 0 };
++				break;
++			}
++			default:
++				break;
++		}
++	}
++	return VK_SUCCESS;
++}
++
++VkResult mvkGetVideoFormatProperties(MVKPhysicalDevice* physicalDevice, const VkPhysicalDeviceVideoFormatInfoKHR* pVideoFormatInfo,
++									 uint32_t* pVideoFormatPropertyCount, VkVideoFormatPropertiesKHR* pVideoFormatProperties) {
++	const VkVideoProfileListInfoKHR* profiles = nullptr;
++	for (const auto* next = (const VkBaseInStructure*)pVideoFormatInfo->pNext; next; next = next->pNext) {
++		if (next->sType == VK_STRUCTURE_TYPE_VIDEO_PROFILE_LIST_INFO_KHR) { profiles = (const VkVideoProfileListInfoKHR*)next; }
++	}
++	if ( !profiles || !profiles->profileCount ) { return VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR; }
++	for (uint32_t i = 0; i < profiles->profileCount; i++) {
++		VkResult rslt = mvkValidateVideoProfile(&profiles->pProfiles[i]);
++		if (rslt != VK_SUCCESS) { return rslt; }
++	}
++
++	const VkImageUsageFlags decodeUsage = VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR;
++	const VkImageUsageFlags supportedUsage = (decodeUsage | VK_IMAGE_USAGE_SAMPLED_BIT |
++											  VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
++	VkImageUsageFlags usage = pVideoFormatInfo->imageUsage;
++	if ( !mvkIsAnyFlagEnabled(usage, decodeUsage) || mvkIsAnyFlagEnabled(usage, ~supportedUsage) ) {
++		return VK_ERROR_IMAGE_USAGE_NOT_SUPPORTED_KHR;
++	}
++
++	if ( !pVideoFormatProperties ) {
++		*pVideoFormatPropertyCount = 1;
++		return VK_SUCCESS;
++	}
++	if ( !*pVideoFormatPropertyCount ) { return VK_INCOMPLETE; }
++	auto& props = pVideoFormatProperties[0];
++	props.format = VK_FORMAT_G8_B8R8_2PLANE_420_UNORM;
++	props.componentMapping = { VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
++							   VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY };
++	props.imageCreateFlags = (VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT |
++							  VK_IMAGE_CREATE_ALIAS_BIT);
++	props.imageType = VK_IMAGE_TYPE_2D;
++	props.imageTiling = VK_IMAGE_TILING_OPTIMAL;
++	props.imageUsageFlags = supportedUsage;
++	*pVideoFormatPropertyCount = 1;
++	return VK_SUCCESS;
++}
++
++
++#pragma mark -
++#pragma mark H.264 parameter set NAL units
++
++// Writes an RBSP, MSB first, and wraps it in a NAL unit with emulation prevention bytes.
++class MVKH264BitWriter {
++public:
++	void bits(uint32_t value, uint32_t count) { for (uint32_t i = count; i > 0; i--) { bit((value >> (i - 1)) & 1); } }
++	void bit(uint32_t b) {
++		_acc = (_acc << 1) | (b & 1);
++		if (++_bitCount == 8) { _rbsp.push_back(_acc); _acc = 0; _bitCount = 0; }
++	}
++	void ue(uint32_t value) {
++		uint64_t x = uint64_t(value) + 1;
++		uint32_t len = 0;
++		while ((x >> (len + 1)) != 0) { len++; }
++		bits(0, len);
++		for (uint32_t i = len + 1; i > 0; i--) { bit(uint32_t(x >> (i - 1)) & 1); }
++	}
++	void se(int32_t value) { ue(value > 0 ? uint32_t(2 * int64_t(value) - 1) : uint32_t(-2 * int64_t(value))); }
++	vector<uint8_t> nalUnit(uint8_t header) {
++		bit(1);								// rbsp_stop_one_bit
++		while (_bitCount) { bit(0); }		// rbsp_alignment_zero_bit
++		vector<uint8_t> nal = { header };
++		uint32_t zeros = 0;
++		for (uint8_t b : _rbsp) {
++			if (zeros >= 2 && b <= 3) { nal.push_back(3); zeros = 0; }
++			nal.push_back(b);
++			zeros = b ? 0 : zeros + 1;
++		}
++		return nal;
++	}
++
++protected:
++	vector<uint8_t> _rbsp;
++	uint32_t _acc = 0;
++	uint32_t _bitCount = 0;
++};
++
++// A scaling list, from its values in bitstream order.
++static void mvkWriteScalingList(MVKH264BitWriter& w, const uint8_t* list, uint32_t size, bool useDefault) {
++	if (useDefault) {
++		w.se(-8);			// The first nextScale is 0: the default list.
++		return;
++	}
++	int32_t last = 8;
++	for (uint32_t j = 0; j < size; j++) {
++		int32_t delta = int32_t(list[j]) - last;
++		if (delta > 127) { delta -= 256; }
++		if (delta < -128) { delta += 256; }
++		w.se(delta);
++		last = list[j];
++	}
++}
++
++static void mvkWriteScalingLists(MVKH264BitWriter& w, const StdVideoH264ScalingLists* lists, uint32_t count) {
++	for (uint32_t i = 0; i < count; i++) {
++		bool present = lists && (lists->scaling_list_present_mask & (1u << i));
++		w.bit(present);
++		if ( !present ) { continue; }
++		bool useDefault = lists->use_default_scaling_matrix_mask & (1u << i);
++		if (i < 6) {
++			mvkWriteScalingList(w, lists->ScalingList4x4[i], 16, useDefault);
++		} else {
++			mvkWriteScalingList(w, lists->ScalingList8x8[i - 6], 64, useDefault);
++		}
++	}
++}
++
++static void mvkWriteHRD(MVKH264BitWriter& w, const StdVideoH264HrdParameters& hrd) {
++	uint32_t cpbCnt = min<uint32_t>(hrd.cpb_cnt_minus1, STD_VIDEO_H264_CPB_CNT_LIST_SIZE - 1);
++	w.ue(cpbCnt);
++	w.bits(hrd.bit_rate_scale, 4);
++	w.bits(hrd.cpb_size_scale, 4);
++	for (uint32_t i = 0; i <= cpbCnt; i++) {
++		w.ue(hrd.bit_rate_value_minus1[i]);
++		w.ue(hrd.cpb_size_value_minus1[i]);
++		w.bit(hrd.cbr_flag[i]);
++	}
++	w.bits(hrd.initial_cpb_removal_delay_length_minus1, 5);
++	w.bits(hrd.cpb_removal_delay_length_minus1, 5);
++	w.bits(hrd.dpb_output_delay_length_minus1, 5);
++	w.bits(hrd.time_offset_length, 5);
++}
++
++static void mvkWriteVUI(MVKH264BitWriter& w, const StdVideoH264SequenceParameterSetVui& vui) {
++	const auto& f = vui.flags;
++	w.bit(f.aspect_ratio_info_present_flag);
++	if (f.aspect_ratio_info_present_flag) {
++		w.bits(vui.aspect_ratio_idc, 8);
++		if (vui.aspect_ratio_idc == STD_VIDEO_H264_ASPECT_RATIO_IDC_EXTENDED_SAR) {
++			w.bits(vui.sar_width, 16);
++			w.bits(vui.sar_height, 16);
++		}
++	}
++	w.bit(f.overscan_info_present_flag);
++	if (f.overscan_info_present_flag) { w.bit(f.overscan_appropriate_flag); }
++	w.bit(f.video_signal_type_present_flag);
++	if (f.video_signal_type_present_flag) {
++		w.bits(vui.video_format, 3);
++		w.bit(f.video_full_range_flag);
++		w.bit(f.color_description_present_flag);
++		if (f.color_description_present_flag) {
++			w.bits(vui.colour_primaries, 8);
++			w.bits(vui.transfer_characteristics, 8);
++			w.bits(vui.matrix_coefficients, 8);
++		}
++	}
++	w.bit(f.chroma_loc_info_present_flag);
++	if (f.chroma_loc_info_present_flag) {
++		w.ue(vui.chroma_sample_loc_type_top_field);
++		w.ue(vui.chroma_sample_loc_type_bottom_field);
++	}
++	w.bit(f.timing_info_present_flag);
++	if (f.timing_info_present_flag) {
++		w.bits(vui.num_units_in_tick, 32);
++		w.bits(vui.time_scale, 32);
++		w.bit(f.fixed_frame_rate_flag);
++	}
++	bool nalHRD = f.nal_hrd_parameters_present_flag && vui.pHrdParameters;
++	bool vclHRD = f.vcl_hrd_parameters_present_flag && vui.pHrdParameters;
++	w.bit(nalHRD);
++	if (nalHRD) { mvkWriteHRD(w, *vui.pHrdParameters); }
++	w.bit(vclHRD);
++	if (vclHRD) { mvkWriteHRD(w, *vui.pHrdParameters); }
++	if (nalHRD || vclHRD) { w.bit(0); }			// low_delay_hrd_flag
++	w.bit(0);									// pic_struct_present_flag
++	w.bit(f.bitstream_restriction_flag);
++	if (f.bitstream_restriction_flag) {
++		w.bit(1);								// motion_vectors_over_pic_boundaries_flag
++		w.ue(2);								// max_bytes_per_pic_denom
++		w.ue(1);								// max_bits_per_mb_denom
++		w.ue(16);								// log2_max_mv_length_horizontal
++		w.ue(16);								// log2_max_mv_length_vertical
++		w.ue(vui.max_num_reorder_frames);
++		w.ue(vui.max_dec_frame_buffering);
++	}
++}
++
++static uint32_t mvkH264LevelIdc(StdVideoH264LevelIdc level) {
++	static const uint8_t levels[] = { 10, 11, 12, 13, 20, 21, 22, 30, 31, 32, 40, 41, 42, 50, 51, 52, 60, 61, 62 };
++	return uint32_t(level) < std::size(levels) ? levels[level] : 52;
++}
++
++static bool mvkH264HasChromaFormat(uint32_t profileIdc) {
++	switch (profileIdc) {
++		case 100: case 110: case 122: case 244: case 44: case 83: case 86: case 118: case 128: case 138: case 139: case 134: case 135:
++			return true;
++		default:
++			return false;
++	}
++}
++
++static vector<uint8_t> mvkH264SPSNALUnit(const StdVideoH264SequenceParameterSet& sps) {
++	MVKH264BitWriter w;
++	const auto& f = sps.flags;
++	w.bits(sps.profile_idc, 8);
++	w.bit(f.constraint_set0_flag);
++	w.bit(f.constraint_set1_flag);
++	w.bit(f.constraint_set2_flag);
++	w.bit(f.constraint_set3_flag);
++	w.bit(f.constraint_set4_flag);
++	w.bit(f.constraint_set5_flag);
++	w.bits(0, 2);
++	w.bits(mvkH264LevelIdc(sps.level_idc), 8);
++	w.ue(sps.seq_parameter_set_id);
++	if (mvkH264HasChromaFormat(sps.profile_idc)) {
++		w.ue(sps.chroma_format_idc);
++		if (sps.chroma_format_idc == STD_VIDEO_H264_CHROMA_FORMAT_IDC_444) { w.bit(f.separate_colour_plane_flag); }
++		w.ue(sps.bit_depth_luma_minus8);
++		w.ue(sps.bit_depth_chroma_minus8);
++		w.bit(f.qpprime_y_zero_transform_bypass_flag);
++		w.bit(f.seq_scaling_matrix_present_flag);
++		if (f.seq_scaling_matrix_present_flag) {
++			mvkWriteScalingLists(w, sps.pScalingLists, sps.chroma_format_idc != STD_VIDEO_H264_CHROMA_FORMAT_IDC_444 ? 8 : 12);
++		}
++	}
++	w.ue(sps.log2_max_frame_num_minus4);
++	w.ue(sps.pic_order_cnt_type);
++	if (sps.pic_order_cnt_type == STD_VIDEO_H264_POC_TYPE_0) {
++		w.ue(sps.log2_max_pic_order_cnt_lsb_minus4);
++	} else if (sps.pic_order_cnt_type == STD_VIDEO_H264_POC_TYPE_1) {
++		w.bit(f.delta_pic_order_always_zero_flag);
++		w.se(sps.offset_for_non_ref_pic);
++		w.se(sps.offset_for_top_to_bottom_field);
++		uint32_t cycle = sps.pOffsetForRefFrame ? sps.num_ref_frames_in_pic_order_cnt_cycle : 0;
++		w.ue(cycle);
++		for (uint32_t i = 0; i < cycle; i++) { w.se(sps.pOffsetForRefFrame[i]); }
++	}
++	w.ue(sps.max_num_ref_frames);
++	w.bit(f.gaps_in_frame_num_value_allowed_flag);
++	w.ue(sps.pic_width_in_mbs_minus1);
++	w.ue(sps.pic_height_in_map_units_minus1);
++	w.bit(f.frame_mbs_only_flag);
++	if ( !f.frame_mbs_only_flag ) { w.bit(f.mb_adaptive_frame_field_flag); }
++	w.bit(f.direct_8x8_inference_flag);
++	w.bit(f.frame_cropping_flag);
++	if (f.frame_cropping_flag) {
++		w.ue(sps.frame_crop_left_offset);
++		w.ue(sps.frame_crop_right_offset);
++		w.ue(sps.frame_crop_top_offset);
++		w.ue(sps.frame_crop_bottom_offset);
++	}
++	bool vui = f.vui_parameters_present_flag && sps.pSequenceParameterSetVui;
++	w.bit(vui);
++	if (vui) { mvkWriteVUI(w, *sps.pSequenceParameterSetVui); }
++	return w.nalUnit(0x67);		// nal_ref_idc 3, SPS
++}
++
++static vector<uint8_t> mvkH264PPSNALUnit(const StdVideoH264PictureParameterSet& pps, const StdVideoH264ScalingLists* lists,
++										 uint32_t chromaFormatIdc) {
++	MVKH264BitWriter w;
++	const auto& f = pps.flags;
++	w.ue(pps.pic_parameter_set_id);
++	w.ue(pps.seq_parameter_set_id);
++	w.bit(f.entropy_coding_mode_flag);
++	w.bit(f.bottom_field_pic_order_in_frame_present_flag);
++	w.ue(0);					// num_slice_groups_minus1
++	w.ue(pps.num_ref_idx_l0_default_active_minus1);
++	w.ue(pps.num_ref_idx_l1_default_active_minus1);
++	w.bit(f.weighted_pred_flag);
++	w.bits(pps.weighted_bipred_idc, 2);
++	w.se(pps.pic_init_qp_minus26);
++	w.se(pps.pic_init_qs_minus26);
++	w.se(pps.chroma_qp_index_offset);
++	w.bit(f.deblocking_filter_control_present_flag);
++	w.bit(f.constrained_intra_pred_flag);
++	w.bit(f.redundant_pic_cnt_present_flag);
++	if (f.transform_8x8_mode_flag || f.pic_scaling_matrix_present_flag ||
++		pps.second_chroma_qp_index_offset != pps.chroma_qp_index_offset) {
++		w.bit(f.transform_8x8_mode_flag);
++		w.bit(f.pic_scaling_matrix_present_flag);
++		if (f.pic_scaling_matrix_present_flag) {
++			mvkWriteScalingLists(w, lists, 6 + (f.transform_8x8_mode_flag ? (chromaFormatIdc != 3 ? 2 : 6) : 0));
++		}
++		w.se(pps.second_chroma_qp_index_offset);
++	}
++	return w.nalUnit(0x68);		// nal_ref_idc 3, PPS
++}
++
++
++#pragma mark -
++#pragma mark MVKVideoSessionParameters
++
++MVKVideoSessionParameters::MVKVideoSessionParameters(MVKDevice* device, const VkVideoSessionParametersCreateInfoKHR* pCreateInfo)
++	: MVKVulkanAPIDeviceObject(device) {
++	if (pCreateInfo->videoSessionParametersTemplate) {
++		auto* tmplt = (MVKVideoSessionParameters*)pCreateInfo->videoSessionParametersTemplate;
++		lock_guard<mutex> lock(tmplt->_lock);
++		_sps = tmplt->_sps;
++		_pps = tmplt->_pps;
++	}
++	for (const auto* next = (const VkBaseInStructure*)pCreateInfo->pNext; next; next = next->pNext) {
++		if (next->sType == VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_SESSION_PARAMETERS_CREATE_INFO_KHR) {
++			auto* h264Info = (const VkVideoDecodeH264SessionParametersCreateInfoKHR*)next;
++			if (h264Info->pParametersAddInfo) { add(h264Info->pParametersAddInfo); }
++		}
++	}
++}
++
++VkResult MVKVideoSessionParameters::update(const VkVideoSessionParametersUpdateInfoKHR* pUpdateInfo) {
++	for (const auto* next = (const VkBaseInStructure*)pUpdateInfo->pNext; next; next = next->pNext) {
++		if (next->sType == VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_SESSION_PARAMETERS_ADD_INFO_KHR) {
++			add((const VkVideoDecodeH264SessionParametersAddInfoKHR*)next);
++		}
++	}
++	return VK_SUCCESS;
++}
++
++void MVKVideoSessionParameters::add(const VkVideoDecodeH264SessionParametersAddInfoKHR* pAddInfo) {
++	lock_guard<mutex> lock(_lock);
++	for (uint32_t i = 0; i < pAddInfo->stdSPSCount; i++) {
++		const auto& stdSPS = pAddInfo->pStdSPSs[i];
++		SPS sps;
++		sps.nal = mvkH264SPSNALUnit(stdSPS);
++		sps.chromaFormatIdc = stdSPS.chroma_format_idc;
++		auto* vui = stdSPS.flags.vui_parameters_present_flag ? stdSPS.pSequenceParameterSetVui : nullptr;
++		sps.fullRange = vui && vui->flags.video_signal_type_present_flag && vui->flags.video_full_range_flag;
++		_sps[stdSPS.seq_parameter_set_id] = std::move(sps);
++	}
++	for (uint32_t i = 0; i < pAddInfo->stdPPSCount; i++) {
++		PPS pps;
++		pps.pps = pAddInfo->pStdPPSs[i];
++		if (pps.pps.pScalingLists) { pps.scalingLists = *pps.pps.pScalingLists; } else { mvkClear(&pps.scalingLists); }
++		pps.pps.pScalingLists = nullptr;
++		_pps[pps.pps.pic_parameter_set_id] = pps;
++	}
++}
++
++bool MVKVideoSessionParameters::getParameterSets(uint8_t spsId, vector<vector<uint8_t>>& nalUnits, bool& fullRange) {
++	lock_guard<mutex> lock(_lock);
++	auto sps = _sps.find(spsId);
++	if (sps == _sps.end()) { return false; }
++	nalUnits.push_back(sps->second.nal);
++	fullRange = sps->second.fullRange;
++	for (auto& [id, pps] : _pps) {
++		if (pps.pps.seq_parameter_set_id == spsId) {
++			nalUnits.push_back(mvkH264PPSNALUnit(pps.pps, &pps.scalingLists, sps->second.chromaFormatIdc));
++		}
++	}
++	return true;
++}
++
++
++#pragma mark -
++#pragma mark MVKVideoSession
++
++static void mvkVideoDecodeOutput(void* decompressionOutputRefCon, void* sourceFrameRefCon, OSStatus status,
++								 VTDecodeInfoFlags infoFlags, CVImageBufferRef imageBuffer,
++								 CMTime presentationTimeStamp, CMTime presentationDuration) {
++	((MVKVideoSession*)decompressionOutputRefCon)->pictureDecoded(status, imageBuffer);
++}
++
++MVKVideoSession::MVKVideoSession(MVKDevice* device, const VkVideoSessionCreateInfoKHR* pCreateInfo) : MVKVulkanAPIDeviceObject(device) {
++	_configurationResult = mvkValidateVideoProfile(pCreateInfo->pVideoProfile);
++	if (_configurationResult != VK_SUCCESS) { return; }
++	if (pCreateInfo->pStdHeaderVersion &&
++		(strcmp(pCreateInfo->pStdHeaderVersion->extensionName, kMVKH264DecodeStdVersion.extensionName) ||
++		 pCreateInfo->pStdHeaderVersion->specVersion > kMVKH264DecodeStdVersion.specVersion)) {
++		_configurationResult = VK_ERROR_VIDEO_STD_VERSION_NOT_SUPPORTED_KHR;
++		return;
++	}
++	if (pCreateInfo->pictureFormat != VK_FORMAT_G8_B8R8_2PLANE_420_UNORM ||
++		(pCreateInfo->maxDpbSlots && pCreateInfo->referencePictureFormat != VK_FORMAT_G8_B8R8_2PLANE_420_UNORM)) {
++		_configurationResult = VK_ERROR_FORMAT_NOT_SUPPORTED;
++		return;
++	}
++	_queue = dispatch_queue_create("MoltenVK video decoding", DISPATCH_QUEUE_SERIAL);
++	_listener = [[MTLSharedEventListener alloc] initWithDispatchQueue: _queue];
++	_mtlQueue = [getMTLDevice() newCommandQueue];
++}
++
++VkResult MVKVideoSession::getMemoryRequirements(uint32_t* pMemoryRequirementsCount, VkVideoSessionMemoryRequirementsKHR* pMemoryRequirements) {
++	*pMemoryRequirementsCount = 0;		// VideoToolbox allocates its own.
++	return VK_SUCCESS;
++}
++
++// The work runs on the session's queue, in the order the GPU reaches it, and signals doneValue to let the GPU go on.
++void MVKVideoSession::encodeWork(MVKCommandEncoder* cmdEncoder, void (^work)(id<MTLSharedEvent> event, uint64_t doneValue)) {
++	cmdEncoder->endCurrentMetalEncoding();
++	id<MTLSharedEvent> event = [getMTLDevice() newSharedEvent];
++	id<MTLCommandBuffer> mtlCmdBuff = cmdEncoder->_mtlCmdBuffer;
++	[mtlCmdBuff encodeSignalEvent: event value: 1];
++	[mtlCmdBuff encodeWaitForEvent: event value: 2];
++	[event notifyListener: _listener atValue: 1 block: ^(id<MTLSharedEvent> sharedEvent, uint64_t value) { work(sharedEvent, 2); }];
++	[event release];
++}
++
++void MVKVideoSession::encodeDecode(MVKCommandEncoder* cmdEncoder, MVKVideoDecodeJob&& job) {
++	auto* pJob = new MVKVideoDecodeJob(std::move(job));
++	encodeWork(cmdEncoder, ^(id<MTLSharedEvent> event, uint64_t doneValue) {
++		decode(*pJob, event, doneValue);
++		delete pJob;
++	});
++}
++
++void MVKVideoSession::encodeReset(MVKCommandEncoder* cmdEncoder) {
++	encodeWork(cmdEncoder, ^(id<MTLSharedEvent> event, uint64_t doneValue) {
++		releaseSession();
++		event.signaledValue = doneValue;
++	});
++}
++
++void MVKVideoSession::pictureDecoded(OSStatus status, CVImageBufferRef imageBuffer) {
++	if (status != noErr || !imageBuffer) { return; }
++	if (_decoded) { CVBufferRelease(_decoded); }
++	_decoded = CVBufferRetain(imageBuffer);
++}
++
++void MVKVideoSession::releaseSession() {
++	if (_vtSession) {
++		VTDecompressionSessionWaitForAsynchronousFrames(_vtSession);
++		VTDecompressionSessionInvalidate(_vtSession);
++		CFRelease(_vtSession);
++		_vtSession = nullptr;
++	}
++	if (_formatDesc) {
++		CFRelease(_formatDesc);
++		_formatDesc = nullptr;
++	}
++	if (_decoded) {
++		CVBufferRelease(_decoded);
++		_decoded = nullptr;
++	}
++	_parameterSets.clear();
++}
++
++// Keeps the decompression session if it can read the picture's parameter sets: a new SPS starts a new session.
++bool MVKVideoSession::prepareSession(const MVKVideoDecodeJob& job) {
++	if (job.parameterSets.empty()) { return false; }
++	if (_vtSession && job.parameterSets == _parameterSets && job.fullRange == _fullRange) { return true; }
++
++	MVKSmallVector<const uint8_t*, 4> pointers;
++	MVKSmallVector<size_t, 4> sizes;
++	for (auto& nal : job.parameterSets) {
++		pointers.push_back(nal.data());
++		sizes.push_back(nal.size());
++	}
++	CMFormatDescriptionRef formatDesc = nullptr;
++	OSStatus status = CMVideoFormatDescriptionCreateFromH264ParameterSets(kCFAllocatorDefault, pointers.size(), pointers.data(),
++																		  sizes.data(), 4, &formatDesc);
++	if (status != noErr) {
++		reportMessage(MVK_CONFIG_LOG_LEVEL_WARNING, "VideoToolbox rejected the H.264 parameter sets (error %d).", (int)status);
++		return false;
++	}
++	if (_vtSession && job.fullRange == _fullRange && VTDecompressionSessionCanAcceptFormatDescription(_vtSession, formatDesc)) {
++		CFRelease(_formatDesc);
++		_formatDesc = formatDesc;
++		_parameterSets = job.parameterSets;
++		return true;
++	}
++
++	releaseSession();
++	_formatDesc = formatDesc;
++	NSDictionary* attributes = @{
++		(id)kCVPixelBufferPixelFormatTypeKey: @(job.fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
++															  : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
++		(id)kCVPixelBufferMetalCompatibilityKey: @YES,
++		(id)kCVPixelBufferIOSurfacePropertiesKey: @{},
++	};
++	VTDecompressionOutputCallbackRecord callback = { mvkVideoDecodeOutput, this };
++	status = VTDecompressionSessionCreate(kCFAllocatorDefault, formatDesc, nullptr, (CFDictionaryRef)attributes, &callback, &_vtSession);
++	if (status != noErr) {
++		reportMessage(MVK_CONFIG_LOG_LEVEL_WARNING, "VideoToolbox could not start H.264 decoding (error %d).", (int)status);
++		releaseSession();
++		return false;
++	}
++	_parameterSets = job.parameterSets;
++	_fullRange = job.fullRange;
++	return true;
++}
++
++// Appends a slice NAL unit, with a 4-byte length, to an AVCC sample. Parameter sets come from the session parameters.
++static void mvkAppendSliceNALUnit(vector<uint8_t>& sample, const uint8_t* nal, size_t size) {
++	while (size && nal[size - 1] == 0) { size--; }		// trailing_zero_8bits, or the first byte of a 4-byte start code
++	if ( !size ) { return; }
++	uint8_t type = nal[0] & 0x1F;
++	if (type != 1 && type != 5) { return; }
++	for (int i = 3; i >= 0; i--) { sample.push_back(uint8_t(size >> (8 * i))); }
++	sample.insert(sample.end(), nal, nal + size);
++}
++
++// The slices are NAL units after start codes, or, without start codes, each starts at a slice offset.
++static void mvkAppendSlices(vector<uint8_t>& sample, const MVKVideoDecodeJob& job) {
++	const uint8_t* bytes = job.bitstream;
++	size_t size = job.bitstreamSize;
++	size_t start = SIZE_MAX;
++	for (size_t i = 0; i + 2 < size; i++) {
++		if (bytes[i] == 0 && bytes[i + 1] == 0 && bytes[i + 2] == 1) {
++			if (start != SIZE_MAX) { mvkAppendSliceNALUnit(sample, bytes + start, i - start); }
++			start = i + 3;
++			i += 2;
++		}
++	}
++	if (start != SIZE_MAX) {
++		mvkAppendSliceNALUnit(sample, bytes + start, size - start);
++		return;
++	}
++	size_t sliceCount = job.sliceOffsets.size();
++	for (size_t s = 0; s < sliceCount; s++) {
++		size_t from = job.sliceOffsets[s];
++		size_t to = s + 1 < sliceCount ? job.sliceOffsets[s + 1] : size;
++		if (from < to && to <= size) { mvkAppendSliceNALUnit(sample, bytes + from, to - from); }
++	}
++}
++
++void MVKVideoSession::decode(const MVKVideoDecodeJob& job, id<MTLSharedEvent> event, uint64_t doneValue) {
++	@autoreleasepool {
++		CVImageBufferRef picture = nullptr;
++		vector<uint8_t> sample;
++		mvkAppendSlices(sample, job);
++		if ( !sample.empty() && prepareSession(job) ) {
++			CMBlockBufferRef block = nullptr;
++			CMSampleBufferRef sampleBuffer = nullptr;
++			size_t sampleSize = sample.size();
++			OSStatus status = CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, sample.data(), sampleSize, kCFAllocatorNull,
++																 nullptr, 0, sampleSize, 0, &block);
++			if (status == noErr) {
++				status = CMSampleBufferCreateReady(kCFAllocatorDefault, block, _formatDesc, 1, 0, nullptr, 1, &sampleSize, &sampleBuffer);
++			}
++			if (status == noErr) {
++				VTDecodeInfoFlags infoFlags = 0;
++				status = VTDecompressionSessionDecodeFrame(_vtSession, sampleBuffer, 0, nullptr, &infoFlags);
++				VTDecompressionSessionWaitForAsynchronousFrames(_vtSession);
++			}
++			if (status != noErr) {
++				reportMessage(MVK_CONFIG_LOG_LEVEL_WARNING, "VideoToolbox could not decode an H.264 picture (error %d).", (int)status);
++			}
++			if (sampleBuffer) { CFRelease(sampleBuffer); }
++			if (block) { CFRelease(block); }
++			picture = _decoded;
++			_decoded = nullptr;
++		}
++
++		IOSurfaceRef surface = picture ? CVPixelBufferGetIOSurface(picture) : nullptr;
++		if ( !surface || job.targets.empty() ) {
++			if (picture) { CVBufferRelease(picture); }
++			event.signaledValue = doneValue;
++			return;
++		}
++
++		// Copy the luma and CbCr planes into each target.
++		id<MTLCommandBuffer> mtlCmdBuff = [_mtlQueue commandBuffer];
++		id<MTLBlitCommandEncoder> blit = [mtlCmdBuff blitCommandEncoder];
++		for (uint32_t p = 0; p < 2; p++) {
++			NSUInteger width = CVPixelBufferGetWidthOfPlane(picture, p);
++			NSUInteger height = CVPixelBufferGetHeightOfPlane(picture, p);
++			MTLTextureDescriptor* desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: p ? MTLPixelFormatRG8Unorm : MTLPixelFormatR8Unorm
++																						   width: width
++																						  height: height
++																					   mipmapped: NO];
++			desc.usage = MTLTextureUsageShaderRead;
++			id<MTLTexture> src = [getMTLDevice() newTextureWithDescriptor: desc iosurface: surface plane: p];
++			for (auto& target : job.targets) {
++				id<MTLTexture> dst = target.planes[p];
++				if ( !src || !dst ) { continue; }
++				uint32_t shift = p ? 1 : 0;
++				NSUInteger x = NSUInteger(max(target.offset.x, 0)) >> shift;
++				NSUInteger y = NSUInteger(max(target.offset.y, 0)) >> shift;
++				if (x >= dst.width || y >= dst.height) { continue; }
++				NSUInteger copyWidth = min({ width, NSUInteger(target.extent.width + shift) >> shift, dst.width - x });
++				NSUInteger copyHeight = min({ height, NSUInteger(target.extent.height + shift) >> shift, dst.height - y });
++				if ( !copyWidth || !copyHeight ) { continue; }
++				[blit copyFromTexture: src
++						  sourceSlice: 0
++						  sourceLevel: 0
++						 sourceOrigin: MTLOriginMake(0, 0, 0)
++						   sourceSize: MTLSizeMake(copyWidth, copyHeight, 1)
++							toTexture: dst
++					 destinationSlice: target.slice
++					 destinationLevel: 0
++					destinationOrigin: MTLOriginMake(x, y, 0)];
++			}
++			[src release];
++		}
++		[blit endEncoding];
++		[mtlCmdBuff encodeSignalEvent: event value: doneValue];
++		[mtlCmdBuff addCompletedHandler: ^(id<MTLCommandBuffer> mcb) { CVBufferRelease(picture); }];
++		[mtlCmdBuff commit];
++	}
++}
++
++void MVKVideoSession::destroy() {
++	if (_queue) { dispatch_sync(_queue, ^{ releaseSession(); }); }
++	MVKVulkanAPIDeviceObject::destroy();
++}
++
++MVKVideoSession::~MVKVideoSession() {
++	releaseSession();
++	[_listener release];
++	[_mtlQueue release];
++	if (_queue) { dispatch_release(_queue); }
++}
++
++
++#pragma mark -
++#pragma mark Commands
++
++VkResult MVKCmdBeginVideoCoding::setContent(MVKCommandBuffer* cmdBuff, const VkVideoBeginCodingInfoKHR* pBeginInfo) {
++	cmdBuff->_videoSession = (MVKVideoSession*)pBeginInfo->videoSession;
++	cmdBuff->_videoSessionParameters = (MVKVideoSessionParameters*)pBeginInfo->videoSessionParameters;
++	return VK_SUCCESS;
++}
++
++VkResult MVKCmdEndVideoCoding::setContent(MVKCommandBuffer* cmdBuff, const VkVideoEndCodingInfoKHR* pEndCodingInfo) {
++	cmdBuff->_videoSession = nullptr;
++	cmdBuff->_videoSessionParameters = nullptr;
++	return VK_SUCCESS;
++}
++
++VkResult MVKCmdControlVideoCoding::setContent(MVKCommandBuffer* cmdBuff, const VkVideoCodingControlInfoKHR* pCodingControlInfo) {
++	_session = cmdBuff->_videoSession;
++	_reset = mvkIsAnyFlagEnabled(pCodingControlInfo->flags, VK_VIDEO_CODING_CONTROL_RESET_BIT_KHR);
++	return VK_SUCCESS;
++}
++
++void MVKCmdControlVideoCoding::encode(MVKCommandEncoder* cmdEncoder) {
++	if (_reset && _session) { _session->encodeReset(cmdEncoder); }
++}
++
++VkResult MVKCmdDecodeVideo::setContent(MVKCommandBuffer* cmdBuff, const VkVideoDecodeInfoKHR* pDecodeInfo) {
++	_session = cmdBuff->_videoSession;
++	_parameters = cmdBuff->_videoSessionParameters;
++	_srcBuffer = (MVKBuffer*)pDecodeInfo->srcBuffer;
++	_srcOffset = pDecodeInfo->srcBufferOffset;
++	_srcRange = pDecodeInfo->srcBufferRange;
++	_sliceOffsets.clear();
++	_spsId = 0;
++	for (const auto* next = (const VkBaseInStructure*)pDecodeInfo->pNext; next; next = next->pNext) {
++		if (next->sType == VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_PICTURE_INFO_KHR) {
++			auto* h264Info = (const VkVideoDecodeH264PictureInfoKHR*)next;
++			if (h264Info->pStdPictureInfo) { _spsId = h264Info->pStdPictureInfo->seq_parameter_set_id; }
++			_sliceOffsets.assign(h264Info->pSliceOffsets, h264Info->pSliceOffsets + h264Info->sliceCount);
++		}
++	}
++	_pictures.clear();
++	auto addPicture = [this](const VkVideoPictureResourceInfoKHR& res) {
++		Picture pic = { (MVKImageView*)res.imageViewBinding, res.baseArrayLayer, res.codedOffset, res.codedExtent };
++		if ( !pic.imageView ) { return; }
++		for (auto& other : _pictures) {
++			if (other.imageView == pic.imageView && other.baseArrayLayer == pic.baseArrayLayer) { return; }
++		}
++		_pictures.push_back(pic);
++	};
++	addPicture(pDecodeInfo->dstPictureResource);
++	if (pDecodeInfo->pSetupReferenceSlot && pDecodeInfo->pSetupReferenceSlot->pPictureResource) {
++		addPicture(*pDecodeInfo->pSetupReferenceSlot->pPictureResource);
++	}
++	return VK_SUCCESS;
++}
++
++void MVKCmdDecodeVideo::encode(MVKCommandEncoder* cmdEncoder) {
++	if ( !_session || !_srcBuffer || !_srcRange ) { return; }
++
++	MVKVideoDecodeJob job;
++	if ( !_parameters || !_parameters->getParameterSets(_spsId, job.parameterSets, job.fullRange) ) {
++		_session->reportMessage(MVK_CONFIG_LOG_LEVEL_WARNING, "vkCmdDecodeVideoKHR(): The session parameters have no H.264 SPS %u.", _spsId);
++	}
++
++	// The CPU reads the bitstream once the GPU reaches the decode, from a copy where it can.
++	VkDeviceSize range = _srcRange;
++	if (_srcOffset < _srcBuffer->getByteCount()) { range = min(range, _srcBuffer->getByteCount() - _srcOffset); }
++	const MVKMTLBufferAllocation* bitstream = cmdEncoder->getTempMTLBuffer(range);
++	id<MTLBlitCommandEncoder> blit = cmdEncoder->getMTLBlitEncoder(kMVKCommandUseCopyBuffer);
++	[blit copyFromBuffer: _srcBuffer->getMTLBuffer()
++			sourceOffset: _srcBuffer->getMTLBufferOffset() + _srcOffset
++				toBuffer: bitstream->_mtlBuffer
++	   destinationOffset: bitstream->_offset
++					size: range];
++	job.bitstream = (const uint8_t*)bitstream->getContents();
++	job.bitstreamSize = range;
++	job.sliceOffsets.assign(_sliceOffsets.begin(), _sliceOffsets.end());
++
++	for (auto& pic : _pictures) {
++		MVKImage* image = pic.imageView->getImage();
++		MVKVideoPictureTarget target;
++		for (uint8_t p = 0; p < 2 && p < image->getPlaneCount(); p++) { target.planes[p] = image->getMTLTexture(p); }
++		target.slice = pic.imageView->getSubresourceRange().baseArrayLayer + pic.baseArrayLayer;
++		target.offset = pic.offset;
++		target.extent = pic.extent;
++		job.targets.push_back(target);
++	}
++	_session->encodeDecode(cmdEncoder, std::move(job));
++}
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKVulkanAPIObject.h b/MoltenVK/MoltenVK/GPUObjects/MVKVulkanAPIObject.h
 index 57cf306c..2d3bc5aa 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKVulkanAPIObject.h
