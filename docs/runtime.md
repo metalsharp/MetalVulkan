@@ -224,7 +224,8 @@ Small submissions share Metal command buffers and render passes:
 ## Presentation
 
 `Present` with a SyncInterval of 2 to 4 holds each frame for that many refreshes (through relative present targets),
-so a game capped at half or a third of the refresh rate stays capped.
+so a game capped at half or a third of the refresh rate stays capped. The refresh rate is that of the screen the window
+is on, measured again every 30 presents, so it follows the window to another screen and a change of refresh rate.
 
 | Variable | Effect |
 | --- | --- |
