@@ -20,7 +20,7 @@ Direct3D 11 to 3   → DXVK          ┘</pre>
 
 ___
 
-**Vulkan.** At its core is MetalSharp's MoltenVK, a Vulkan 1.4 driver for Metal with 193 extensions: ray tracing
+**Vulkan.** At its core is MetalSharp's MoltenVK, a Vulkan 1.4 driver for Metal with 220 extensions: ray tracing
 pipelines, ray queries and acceleration structures; mesh shaders; transform feedback; dynamic rendering, extended
 dynamic state 3 and pipeline libraries; descriptor indexing, push descriptors and timeline semaphores; host image
 copy, fragment shader interlock and barycentrics; present timing and waits; and Metal interop (`VK_EXT_metal_objects`,
