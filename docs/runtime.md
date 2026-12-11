@@ -319,7 +319,30 @@ one (or a one-component one) becomes `spvVec<T, N>`, an array of N components. I
 a shader calls on it, work a component at a time. Like an array, it's aligned as its component type and takes N of
 them, so it matches std430, scalar and std140 buffer layouts. An array of them with a larger stride, as std430 and
 std140 give, has padded elements. `maxVectorComponents` is 1024, Direct3D's limit. Since these are arrays, this is
-not a hardware limit. A vector whose component count is a specialization constant is not supported.
+not a hardware limit. A vector whose component count is a specialization constant is not supported. The loops over a
+long vector's components are unrolled. In threadgroups of more than 64 threads, Metal can corrupt long vectors kept
+on a thread's stack: threads read other threads' values. Unrolled, the vectors stay in registers.
+
+### Cooperative vectors
+
+`VK_NV_cooperative_vector` lets a shader multiply a vector by a matrix in memory, the building block of small
+neural networks in shaders. Metal has no such instruction, so a cooperative vector is a Metal vector or a long vector,
+and each operation is a loop over the matrix. Performance is that of ordinary shader code.
+
+- **Types.** Supported: the 17 combinations of input, matrix and result types that the extension describes, each with
+  and without transposing. These include FP16, FP32, FP8 (E4M3 and E5M2), 8-bit integers and packed 8-bit integers.
+  Integer products sum in 64 bits, which wrap to the result type. When converting to a narrower input interpretation,
+  floats round to nearest even and integers clamp.
+- **Matrix layouts.** Row-major, column-major, and the inferencing and training optimal layouts. The optimal layouts
+  are row-major and tightly packed, with sizes padded to a multiple of 64 bytes. `vkConvertCooperativeVectorMatrixNV`
+  converts on the host and `vkCmdConvertCooperativeVectorMatrixNV` in a compute dispatch. Both convert between
+  layouts and between FP32, FP16 and FP8.
+- **Training.** `OpCooperativeVectorOuterProductAccumulateNV` and `OpCooperativeVectorReduceSumAccumulateNV` add
+  into memory atomically, in FP16 or FP32.
+- **Stages.** Every stage but geometry: Metal's compiler fails on geometry shaders, which MoltenVK runs as mesh
+  shaders, that multiply matrices.
+- **Limits.** `maxCooperativeVectorComponents` is 256: Metal's compiler fails on some shaders with 1024 8-bit
+  components. A vector whose component count is a specialization constant is not supported.
 
 ### Shader execution reordering
 
