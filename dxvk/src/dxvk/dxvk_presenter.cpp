@@ -1527,6 +1527,26 @@ namespace dxvk {
       ? uint64_t(1000000000.0 / std::abs(m_frameRateLimit))
       : uint64_t(0u);
 
+    // MetalSharp: a negative limit is the display mode's refresh rate over
+    // the sync interval, and Win32 gives that rate as a whole number (59
+    // for 59.94 Hz, 119 for 119.88 Hz). Taken as is, a frame is held back
+    // about once a second at a sync interval of 1, and a sync interval of
+    // 2 runs below half the refresh rate. If the swap chain's refresh rate
+    // is within 1 Hz of a whole multiple of the limit, the limit is that
+    // many of its refreshes; one refresh needs no limit, as FIFO already
+    // presents once a refresh.
+    if (m_frameRateLimit < 0.0 && m_timingDisplayInfo
+     && m_timingDisplayInfo->refreshIntervalNs && !m_timingDisplayInfo->isVariableRefresh) {
+      double refreshRate = 1000000000.0 / double(m_timingDisplayInfo->refreshIntervalNs);
+      double refreshes = std::round(refreshRate / -m_frameRateLimit);
+
+      if (refreshes >= 1.0 && std::abs(refreshRate - refreshes * -m_frameRateLimit) < 1.0) {
+        m_timingMode.frameIntervalNs = refreshes > 1.0
+          ? uint64_t(refreshes) * m_timingDisplayInfo->refreshIntervalNs
+          : uint64_t(0u);
+      }
+    }
+
     // Can't meaningfully do timing if we don't know about display timing
     if (!m_timingDomains || !m_timingDisplayInfo || m_calibrationFailed)
       return;
@@ -1539,7 +1559,8 @@ namespace dxvk {
       ? uint64_t(1000000000.0 / (std::abs(m_frameRateLimit) + 0.5))
       : uint64_t(0u);
 
-    if (!m_timingMode.presentStage || thresholdIntervalNs <= m_timingDisplayInfo->refreshIntervalNs) {
+    if (!m_timingMode.presentStage || !m_timingMode.frameIntervalNs
+     || thresholdIntervalNs <= m_timingDisplayInfo->refreshIntervalNs) {
       Logger::info("Presenter: Present timing disabled");
       return;
     }
