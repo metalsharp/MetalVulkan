@@ -1,3 +1,5 @@
+d37299fb MSL: Support WorkgroupMemoryExplicitLayoutKHR
+33511a89 MSL: Depth clip control (-1 to 1) in mesh shaders
 074a13c7 MSL: Vertex inputs with no attribute read (0, 0, 0, 1)
 fea8f747 MSL: Viewport Z and reversed depth emulation in mesh shaders
 9dbd7439 MSL: Store to padded std140 members through buffer device addresses as device

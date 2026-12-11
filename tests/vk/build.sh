@@ -13,7 +13,9 @@ HEADERS="${VK_HEADERS:-$WS/sources/MoltenVK/External/Vulkan-Headers/include}"
 mkdir -p "$OUT"
 for src in "$HERE"/*.c; do
     name="$(basename "$src" .c)"
-    clang -O1 -g -I"$HEADERS" "$src" -L"$MVK" -lMoltenVK -Wl,-rpath,"$MVK" -o "$OUT/$name"
+    # A test may name more to link with on a "// LDFLAGS:" line.
+    ldflags="$(sed -n 's|^// LDFLAGS: *||p' "$src" | head -1)"
+    clang -O1 -g -I"$HEADERS" "$src" -L"$MVK" -lMoltenVK -Wl,-rpath,"$MVK" $ldflags -o "$OUT/$name"
 done
 for shader in "$HERE"/*.comp "$HERE"/*.vert "$HERE"/*.geom "$HERE"/*.tesc "$HERE"/*.tese "$HERE"/*.task "$HERE"/*.mesh "$HERE"/*.frag \
               "$HERE"/*.rgen "$HERE"/*.rchit "$HERE"/*.rahit "$HERE"/*.rmiss "$HERE"/*.rint "$HERE"/*.rcall; do
