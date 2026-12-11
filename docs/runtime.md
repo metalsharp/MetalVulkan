@@ -419,6 +419,11 @@ device's residency set, since a heap can name any of them.
   with one element and indexed past it, like a storage buffer's.
 - **`VK_GOOGLE_hlsl_functionality1`, `VK_GOOGLE_decorate_string` and `VK_GOOGLE_user_type`.** The decorations they add
   are annotations, which shader conversion ignores.
+- **`VK_KHR_workgroup_memory_explicit_layout`.** The Block variables in workgroup memory alias: each is a reference into
+  one threadgroup array as large as the largest, laid out at its members' offsets as a buffer is. Scalar layout, 8-bit
+  and 16-bit access are supported. A variable pointer to an array that an `OpPhi` or `OpSelect` picks doesn't compile
+  yet, which fails the CTS's `copy_memory.variable_pointers`.
+- **`VK_EXT_shader_64bit_indexing`.** Shaders index with 64-bit values where the SPIR-V does.
 
 ### Other extensions
 
@@ -433,8 +438,37 @@ device's residency set, since a heap can name any of them.
   `mach_vm_remap`, so the GPU and the placed mapping see the same memory. The alignment is the page size (16 KB on
   Apple Silicon). Whole memory and ranges can be placed, and unmapping with `VK_MEMORY_UNMAP_RESERVE_BIT_EXT` leaves
   the range reserved and inaccessible.
-- **`VK_KHR_unified_image_layouts`.** Metal has no image layouts, so every layout works for every use. Video isn't
-  supported.
+- **`VK_KHR_unified_image_layouts`.** Metal has no image layouts, so every layout works for every use, video decoding's
+  included.
+- **`VK_KHR_copy_memory_indirect`.** Copies to memory and to images from commands in device memory, by compute
+  kernels. Copies to images go through a staging buffer.
+- **`VK_EXT_memory_decompression`.** GDeflate 1.0, by a compute kernel: a 32-thread threadgroup per region, one thread
+  per GDeflate lane. It needs buffer device addresses (macOS 13). Barriers treat the decompression stage as a copy.
+- **`VK_EXT_primitive_restart_index`.** Only with the Metal private API (`MVK_CONFIG_USE_METAL_PRIVATE_API=1`), which
+  sets Metal's restart index. Index conversion, adjacency rewrites and the geometry stage restart at it too.
+- **`VK_EXT_vertex_attribute_robustness`.** A vertex input with no attribute reads (0, 0, 0, 1).
+- **`VK_EXT_depth_clamp_control`, `VK_EXT_depth_clamp_zero_one` and `VK_KHR_depth_clamp_zero_one`.** Depth clamps to
+  the viewport's range, to [0, 1], or to a range the app sets.
+- **`VK_EXT_attachment_feedback_loop_layout` and `VK_EXT_attachment_feedback_loop_dynamic_state`.** Metal has no
+  layouts, so an attachment can be sampled while it's rendered to as it can in the general layout.
+- **`VK_KHR_pipeline_executable_properties`.** Each stage is an executable, with its MSL as its internal representation.
+- **`VK_EXT_extended_dynamic_state3`: depth clip range and tessellation domain origin.** Both change the shaders, so a
+  pipeline that makes them dynamic is built once for each value it can take (up to four times), and draws use the
+  build that matches the state set.
+
+### Video decoding
+
+`VK_KHR_video_queue`, `VK_KHR_video_decode_queue` and `VK_KHR_video_decode_h264` decode H.264 with VideoToolbox, on
+the first queue family:
+
+- 8-bit 4:2:0 progressive streams, in the Baseline, Main and High profiles, up to 4096x4096 and level 5.2.
+- Pictures are `VK_FORMAT_G8_B8R8_2PLANE_420_UNORM` images. Metal's multi-planar images have one layer, so the decoded
+  picture buffer must be separate images (`VK_VIDEO_CAPABILITY_SEPARATE_REFERENCE_IMAGES_BIT_KHR`).
+- A decode waits in the GPU's timeline for VideoToolbox, then copies the decoded planes into the output image. The
+  session keeps its own reference frames, so the DPB images aren't read; they're written like the output.
+- Sessions and their parameters need no device memory, and queries of decode result status aren't supported.
+- H.265, AV1, VP9 and encoding aren't supported.
+
 
 ## CPU paths on Apple Silicon
 
