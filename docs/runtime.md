@@ -325,24 +325,32 @@ on a thread's stack: threads read other threads' values. Unrolled, the vectors s
 
 ### Cooperative vectors
 
-`VK_NV_cooperative_vector` lets a shader multiply a vector by a matrix in memory, the building block of small
-neural networks in shaders. Metal has no such instruction, so a cooperative vector is a Metal vector or a long vector,
-and each operation is a loop over the matrix. Performance is that of ordinary shader code.
+`VK_NV_cooperative_vector` and `VK_EXT_cooperative_vector` let a shader multiply a vector by a matrix in memory, the
+building block of small neural networks in shaders. Metal has no such instruction, so a cooperative vector is a Metal
+vector or a long vector, and each operation is a loop over the matrix. Performance is that of ordinary shader code.
+
+The EXT extension's API is the NV one's under new names, with a feature structure of its own. Its SPIR-V loads a
+matrix into an abstract value before multiplying by it, and makes an outer product into an abstract accumulator
+before adding it to memory. MoltenVK's loaded matrix is where the matrix is in memory, which can't change while the
+shader runs, and its accumulator holds the outer product's two vectors.
 
 - **Types.** Supported: the 17 combinations of input, matrix and result types that the extension describes, each with
   and without transposing. These include FP16, FP32, FP8 (E4M3 and E5M2), 8-bit integers and packed 8-bit integers.
   Integer products sum in 64 bits, which wrap to the result type. When converting to a narrower input interpretation,
-  floats round to nearest even and integers clamp.
+  floats round to nearest even and integers clamp. An EXT bias converts to the result type the same way, and the EXT
+  instructions' signedness operands apply.
 - **Matrix layouts.** Row-major, column-major, and the inferencing and training optimal layouts. The optimal layouts
   are row-major and tightly packed, with sizes padded to a multiple of 64 bytes. `vkConvertCooperativeVectorMatrixNV`
   converts on the host and `vkCmdConvertCooperativeVectorMatrixNV` in a compute dispatch. Both convert between
   layouts and between FP32, FP16 and FP8.
-- **Training.** `OpCooperativeVectorOuterProductAccumulateNV` and `OpCooperativeVectorReduceSumAccumulateNV` add
-  into memory atomically, in FP16 or FP32.
+- **Training.** `OpCooperativeVectorOuterProductAccumulateNV`, `OpCooperativeVectorReduceSumAccumulateNV` and
+  `OpCooperativeVectorMatrixAccumulateEXT` add into memory atomically, in FP16 or FP32.
 - **Stages.** Every stage but geometry: Metal's compiler fails on geometry shaders, which MoltenVK runs as mesh
   shaders, that multiply matrices.
 - **Limits.** `maxCooperativeVectorComponents` is 256: Metal's compiler fails on some shaders with 1024 8-bit
-  components. A vector whose component count is a specialization constant is not supported.
+  components. A vector whose component count is a specialization constant is not supported, nor is an EXT matrix
+  type with specialization constant operands. `cooperativeVectorRobustBufferAccess` is not supported: matrix accesses
+  aren't bounds checked.
 
 ### Shader execution reordering
 
@@ -404,6 +412,29 @@ device's residency set, since a heap can name any of them.
   reference values: they fail, though the partitioned results are right.
 - **`VK_EXT_shader_split_barrier`.** The arrive does nothing and the wait is a whole Metal barrier, which every
   invocation reaches after arriving.
+- **`VK_EXT_shader_replicated_composites`.** Replicated vectors, matrices, arrays (including arrays of arrays), structs
+  and cooperative matrices, as constants, specialization constants and values. A cooperative matrix specialization
+  constant can't live in Metal's constant address space, so it's filled from its scalar where it's used.
+- **`VK_EXT_shader_uniform_buffer_unsized_array`.** A uniform buffer's last member can be a runtime array: it's declared
+  with one element and indexed past it, like a storage buffer's.
+- **`VK_GOOGLE_hlsl_functionality1`, `VK_GOOGLE_decorate_string` and `VK_GOOGLE_user_type`.** The decorations they add
+  are annotations, which shader conversion ignores.
+
+### Other extensions
+
+- **`VK_AMD_buffer_marker`.** A marker is written once the commands before it are done, whatever stage it names. Inside a
+  render pass, the Metal render pass ends for the write and starts again, keeping its attachments.
+- **`VK_EXT_shader_module_identifier`.** An identifier is the SPIR-V's size and two hashes of it. MoltenVK keeps no
+  shaders by identifier, so a pipeline whose stages give only identifiers returns `VK_PIPELINE_COMPILE_REQUIRED`, which
+  the extension allows.
+- **`VK_EXT_depth_bias_control`.** `vkCmdSetDepthBias2EXT` with the default representation, which is
+  `vkCmdSetDepthBias`'s. The float and forced-UNORM representations and exact bias aren't supported.
+- **`VK_EXT_map_memory_placed`.** A placed mapping shares the memory's pages at the address given, with
+  `mach_vm_remap`, so the GPU and the placed mapping see the same memory. The alignment is the page size (16 KB on
+  Apple Silicon). Whole memory and ranges can be placed, and unmapping with `VK_MEMORY_UNMAP_RESERVE_BIT_EXT` leaves
+  the range reserved and inaccessible.
+- **`VK_KHR_unified_image_layouts`.** Metal has no image layouts, so every layout works for every use. Video isn't
+  supported.
 
 ## CPU paths on Apple Silicon
 

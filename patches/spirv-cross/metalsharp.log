@@ -1,3 +1,6 @@
+85e0c1e3 MSL: Specialization constant composites made of others
+a4a62774 MSL: SPV_EXT_cooperative_vector
+e2914ea4 Replicated composites of structs, arrays of arrays and cooperative matrices
 0633dc86 MSL: undefined long vectors
 cac251d6 MSL: geometry shaders that write no outputs
 46adcd2d MSL: unroll the loops over long vectors' components
