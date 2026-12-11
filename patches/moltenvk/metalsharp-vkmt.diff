@@ -37808,7 +37808,7 @@ index 1665b514..40cb67aa 100644
 +	bool _metalFXRequested = false;
  };
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.mm b/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.mm
-index 4c908669..37f16ca5 100644
+index 4c908669..47f4fde1 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.mm
 @@ -26,10 +26,12 @@
@@ -37898,7 +37898,7 @@ index 4c908669..37f16ca5 100644
  VkResult MVKSwapchain::getPastPresentationTiming(uint32_t *pCount, VkPastPresentationTimingGOOGLE *pPresentationTimings) {
  	if (_device->getConfigurationResult() != VK_SUCCESS) { return _device->getConfigurationResult(); }
  
-@@ -243,6 +276,154 @@
+@@ -243,11 +276,168 @@
  	return res;
  }
  
@@ -38050,10 +38050,26 @@ index 4c908669..37f16ca5 100644
 +	return timingCnt < readyCnt ? VK_INCOMPLETE : VK_SUCCESS;
 +}
 +
++// MetalSharp: a timeout too long for std::chrono::nanoseconds and the steady clock, UINT64_MAX in particular (which
++// DXVK and VKD3D-Proton pass), waits without a deadline. Converted as it is, it is negative, and the wait returned
++// VK_TIMEOUT at once, so a present wait did not wait at all.
  VkResult MVKSwapchain::waitForPresent(const VkPresentWait2InfoKHR* pWaitInfo) {
  	std::unique_lock lock(_currentPresentIdMutex);
- 	const auto success = _currentPresentIdCondVar.wait_for(lock, std::chrono::nanoseconds(pWaitInfo->timeout), [this, pWaitInfo] {
-@@ -256,6 +437,52 @@
+-	const auto success = _currentPresentIdCondVar.wait_for(lock, std::chrono::nanoseconds(pWaitInfo->timeout), [this, pWaitInfo] {
++	auto isDone = [this, pWaitInfo] {
+ 		return _currentPresentId >= pWaitInfo->presentId || getConfigurationResult() == VK_ERROR_OUT_OF_DATE_KHR;
+-	});
++	};
++	bool success = true;
++	if (pWaitInfo->timeout >= (uint64_t)std::numeric_limits<int64_t>::max() / 2) {
++		_currentPresentIdCondVar.wait(lock, isDone);
++	} else {
++		success = _currentPresentIdCondVar.wait_for(lock, std::chrono::nanoseconds(pWaitInfo->timeout), isDone);
++	}
+ 	if (getConfigurationResult() == VK_ERROR_OUT_OF_DATE_KHR) return VK_ERROR_OUT_OF_DATE_KHR;
+ 	return success ? VK_SUCCESS : VK_TIMEOUT;
+ }
+@@ -256,6 +446,52 @@
  	_unpresentedImageCount++;
  }
  
@@ -38106,7 +38122,7 @@ index 4c908669..37f16ca5 100644
  void MVKSwapchain::endPresentation(const MVKImagePresentInfo& presentInfo, uint64_t beginPresentTime, uint64_t actualPresentTime) {
  	_unpresentedImageCount--;
  
-@@ -425,6 +652,14 @@ static inline CIE1931XY VkXYColorEXTToCIE1931XY(VkXYColorEXT xy) {
+@@ -425,6 +661,14 @@ static inline CIE1931XY VkXYColorEXTToCIE1931XY(VkXYColorEXT xy) {
  
  	_isDeliberatelyScaled = pScalingInfo && pScalingInfo->scalingBehavior;
  
@@ -38121,7 +38137,7 @@ index 4c908669..37f16ca5 100644
  	// Set the list of present modes that can be specified in a queue
  	// present submission without causing the swapchain to be rebuilt.
  	if (pPresentModesInfo) {
-@@ -437,8 +672,10 @@ static inline CIE1931XY VkXYColorEXTToCIE1931XY(VkXYColorEXT xy) {
+@@ -437,8 +681,10 @@ static inline CIE1931XY VkXYColorEXTToCIE1931XY(VkXYColorEXT xy) {
  	uint32_t imgCnt = mvkClamp(pCreateInfo->minImageCount,
  							   mtlFeats.minSwapchainImageCount,
  							   mtlFeats.maxSwapchainImageCount);
@@ -38132,7 +38148,7 @@ index 4c908669..37f16ca5 100644
  }
  
  // kCAGravityResize is the Metal default
-@@ -499,7 +736,7 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
+@@ -499,7 +745,7 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
  	}
  
  	auto minMagFilter = getMVKConfig().swapchainMinMagFilterUseNearest ? kCAFilterNearest : kCAFilterLinear;
@@ -38141,7 +38157,7 @@ index 4c908669..37f16ca5 100644
  	mtlLayer.device = getMTLDevice();
  	mtlLayer.pixelFormat = getPixelFormats()->getMTLPixelFormat(pCreateInfo->imageFormat);
  	mtlLayer.maximumDrawableCount = imgCnt;
-@@ -511,7 +748,8 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
+@@ -511,7 +757,8 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
  																			  VK_IMAGE_USAGE_TRANSFER_DST_BIT |
  																			  VK_IMAGE_USAGE_SAMPLED_BIT |
  																			  VK_IMAGE_USAGE_STORAGE_BIT)) &&
@@ -38151,7 +38167,7 @@ index 4c908669..37f16ca5 100644
  
  	if (pCreateInfo->compositeAlpha != VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR) {
  		mtlLayer.opaque = pCreateInfo->compositeAlpha == VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-@@ -658,5 +896,118 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
+@@ -658,5 +905,118 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
  
  MVKSwapchain::~MVKSwapchain() {
      if (_licenseWatermark) { _licenseWatermark->destroy(); }
