@@ -1,3 +1,6 @@
+c2af0839 MoltenVK: the refresh rate follows the screen the window is on
+39fe309a MoltenVK: a present is complete once its frame is on screen
+be4e614b MoltenVK: a present wait with no deadline waits
 c8f3415d MoltenVK: a helper draw's buffer at a descriptor set's index has the set bound again
 b9ddf725 MoltenVK: MetalFX temporal scales take a reactive mask, jittered motion vectors and regions inside their images
 9623094d MoltenVK: command buffers encode at submission again unless prefill is configured

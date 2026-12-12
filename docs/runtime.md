@@ -224,11 +224,13 @@ Small submissions share Metal command buffers and render passes:
 ## Presentation
 
 `Present` with a SyncInterval of 2 to 4 holds each frame for that many refreshes (through relative present targets),
-so a game capped at half or a third of the refresh rate stays capped.
+so a game capped at half or a third of the refresh rate stays capped. The refresh rate is that of the screen the window
+is on, measured again every 30 presents, so it follows the window to another screen and a change of refresh rate.
 
 | Variable | Effect |
 | --- | --- |
 | `MVK_CONFIG_MAXIMUM_PRESENT_FRAME_RATE=n` | Show at most n frames a second, for games without a frame cap of their own. Frames are aligned to refreshes, so the rate shown is the refresh rate divided by a whole number, at most n (on 120 Hz, `60` gives 60 and `50` gives 40). |
+| `MVK_CONFIG_PRESENT_WAIT_AT_GPU_COMPLETION=1` | A present wait (DXVK's frame latency) ends when the frame's GPU work completes, not when it is on screen. Frames then queue ahead of the display by up to a refresh or two more. |
 
 ### HUDs
 
