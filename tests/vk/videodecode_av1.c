@@ -44,7 +44,7 @@ static void read_pictures(struct picture *pictures)
         p->info.pGlobalMotion = &p->motion;
         p->info.pFilmGrain = &p->grain;
     }
-    if (at != av1_pictures + sizeof(av1_pictures)) { printf("FAIL: the stream's data doesn't fit the structs\n"); failures++; }
+    if ((size_t)(at - av1_pictures) != sizeof(av1_pictures)) { printf("FAIL: the stream's data doesn't fit the structs\n"); failures++; }
 }
 
 static uint32_t crc32(const uint8_t *data, size_t n)
