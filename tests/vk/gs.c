@@ -3,7 +3,8 @@
  * triangle lists, strips and fans, indexed draws, line lists and strips with point output, and lines and
  * triangles with adjacency (lists and a triangle strip), indirect (and indirect count) draws, and transform
  * feedback from an instanced geometry shader (ordered by input primitive and invocation, strips decomposed,
- * overflow, the stream query, and that query reset from the host and read without waiting). */
+ * overflow, the stream query, and that query reset from the host and read without waiting), and a pipeline with a
+ * color attachment but no fragment shader. */
 #include "vkcommon.h"
 #include <unistd.h>
 
@@ -12,7 +13,7 @@
 
 struct gsctx { struct vkctx c; VkPipelineLayout layout; VkShaderModule vs, fs; struct vkimg rt; const char *dir; };
 
-static int no_attachments;
+static int no_attachments, no_fragment;
 
 static VkPipeline make_pipeline(struct gsctx *g, const char *geom, VkPrimitiveTopology topology, VkCullModeFlags cull)
 {
@@ -40,7 +41,7 @@ static VkPipeline make_pipeline(struct gsctx *g, const char *geom, VkPrimitiveTo
     VkPipelineRenderingCreateInfo ri = { VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, NULL, 0, no_attachments ? 0 : 1, &color };
     if (no_attachments)
         blend.attachmentCount = 0;
-    VkGraphicsPipelineCreateInfo gpi = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &ri, 0, 3, stages, &vi, &ia, NULL, &vp, &rs, &ms, &ds,
+    VkGraphicsPipelineCreateInfo gpi = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &ri, 0, no_fragment ? 2 : 3, stages, &vi, &ia, NULL, &vp, &rs, &ms, &ds,
                                          &blend, &dy, g->layout };
     VkPipeline p;
     CHECK(vkCreateGraphicsPipelines(g->c.device, VK_NULL_HANDLE, 1, &gpi, NULL, &p));
@@ -271,6 +272,32 @@ int main(int argc, char **argv)
     px = draw_args(&g, tri, 1, INDIRECT_COUNT, dic, 2, 1, indices, 6);
     expect_px("indexed indirect count (1 of 2)", px, 1, 4, 1, 1, 2, 3);
     expect_px("indexed indirect count (1 of 2)", px, 9, 2, 0, 0, 0, 0);
+
+    /* Without a fragment shader, but with a color attachment: what it writes is undefined, but it must draw (making the
+     * pipeline aborted). */
+    no_fragment = 1;
+    VkPipeline nofs = make_pipeline(&g, "gs_quads", VK_PRIMITIVE_TOPOLOGY_POINT_LIST, VK_CULL_MODE_NONE);
+    no_fragment = 0;
+    {
+        VkQueryPoolCreateInfo oqi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_OCCLUSION, 1 };
+        VkQueryPool oq;
+        CHECK(vkCreateQueryPool(g.c.device, &oqi, NULL, &oq));
+        VkCommandBuffer cb = vkctx_begin(&g.c);
+        vkCmdResetQueryPool(cb, oq, 0, 1);
+        vkctx_barrier(cb, g.rt.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        vkctx_begin_rendering(cb, &g.rt);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, nofs);
+        uint32_t pc[2] = { 0, 0 };
+        vkCmdPushConstants(cb, g.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_GEOMETRY_BIT, 0, sizeof(pc), pc);
+        vkCmdBeginQuery(cb, oq, 0, 0);
+        vkCmdDraw(cb, 4, 1, 0, 0);
+        vkCmdEndQuery(cb, oq, 0);
+        vkCmdEndRendering(cb);
+        vkctx_submit(&g.c, cb);
+        uint64_t samples = 0;
+        CHECK(vkGetQueryPoolResults(g.c.device, oq, 0, 1, sizeof(samples), &samples, sizeof(samples), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
+        EXPECT_EQ("without a fragment shader: samples drawn", samples != 0, 1);
+    }
 
     /* Transform feedback: 6 points, 2 invocations each; point p emits a strip of 2 + p % 3 vertexes. Then again
      * with room for 10 of the 12 triangles in the position buffer. */

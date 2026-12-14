@@ -1,7 +1,7 @@
-From c0073a5a494f8113a26046ddf3aa1c05457b680c Mon Sep 17 00:00:00 2001
+From b2ceac167c396ded72bb75813f6763189070d63a Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Fri, 23 Oct 2026 14:37:47 -0600
-Subject: [PATCH 01/84] vkd3d: Run on MoltenVK: optional transform feedback,
+Subject: [PATCH 01/85] vkd3d: Run on MoltenVK: optional transform feedback,
  VKMT texel alignment, Metal-safe decompression shaders.
 
 - Without VK_EXT_transform_feedback, stream output is disabled instead of failing
@@ -183,10 +183,10 @@ index aea1124c..3863eb42 100644
 2.54.0 (Apple Git-157)
 
 
-From 205647462d76f28b8c940cbfea12fb0a76dd3bc9 Mon Sep 17 00:00:00 2001
+From 8afc35204c3ada13c1af3d0528ef2ee87d9086dd Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 23 Oct 2026 16:36:29 -0600
-Subject: [PATCH 02/84] Keep the transform feedback structures linked when
+Subject: [PATCH 02/85] Keep the transform feedback structures linked when
  stream output is disabled
 
 Zeroing them cleared their sType and pNext while they were in the feature and property chains
@@ -218,10 +218,10 @@ index a074c97b..4b30d58c 100644
 2.54.0 (Apple Git-157)
 
 
-From 0b037e3155a39355e35317bb7186c6e080dd2d80 Mon Sep 17 00:00:00 2001
+From 7f078e28a92295e36a6b07ff465c2bfe8dd8203b Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Fri, 23 Oct 2026 16:59:26 -0600
-Subject: [PATCH 03/84] device: accept FTZ-only FP32 denorm control on MoltenVK
+Subject: [PATCH 03/85] device: accept FTZ-only FP32 denorm control on MoltenVK
  for SM 6.2
 
 ---
@@ -249,10 +249,10 @@ index 4b30d58c..29d36737 100644
 2.54.0 (Apple Git-157)
 
 
-From 12b312d78b9d51ed1c406d278ddfc57adfeb13d7 Mon Sep 17 00:00:00 2001
+From e889c47f9e7aa7a1a59a963acca3ae4aca7b01b1 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Fri, 23 Oct 2026 17:51:33 -0600
-Subject: [PATCH 04/84] MoltenVK: emulated VRS tier 2 (full-rate shading) with
+Subject: [PATCH 04/85] MoltenVK: emulated VRS tier 2 (full-rate shading) with
  a 16-pixel shading rate tile
 
 ---
@@ -294,10 +294,10 @@ index 8e574ac7..d17ad1a9 100644
 2.54.0 (Apple Git-157)
 
 
-From 8cdf6d7e03c83818f3d3e73ad13dae17d7865591 Mon Sep 17 00:00:00 2001
+From ca1391f14f815bd0e870ee38d52a693913899e79 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Fri, 23 Oct 2026 18:35:19 -0600
-Subject: [PATCH 05/84] MoltenVK: tiled resources tier 3+ with Metal's
+Subject: [PATCH 05/85] MoltenVK: tiled resources tier 3+ with Metal's
  nonstandard 3D tile shape
 
 ---
@@ -326,10 +326,10 @@ index e674e169..0c2f6957 100644
 2.54.0 (Apple Git-157)
 
 
-From 578b0c35abc6c61053a6480d5c34dc7f2ed7885f Mon Sep 17 00:00:00 2001
+From cb435cae0a2ea65669ce489f121035735286cfa9 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Fri, 23 Oct 2026 18:43:10 -0600
-Subject: [PATCH 06/84] MoltenVK: typed buffer views start at aligned offsets
+Subject: [PATCH 06/85] MoltenVK: typed buffer views start at aligned offsets
  via the typed offset buffer (no env bypass)
 
 ---
@@ -389,10 +389,10 @@ index b95ca815..5a29d2dc 100644
 2.54.0 (Apple Git-157)
 
 
-From 4af608a2f2d1a6da5c6568222a2bb991794c55b4 Mon Sep 17 00:00:00 2001
+From 10b407f7117f1df52bfb973f8929a5f1562eddd0 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Fri, 23 Oct 2026 19:03:16 -0600
-Subject: [PATCH 07/84] MoltenVK: require transform feedback again
+Subject: [PATCH 07/85] MoltenVK: require transform feedback again
 
 The MoltenVK fork implements VK_EXT_transform_feedback (captures from a compute
 copy of the vertex shader, counter buffers, overflow and stream queries), so
@@ -497,10 +497,10 @@ index 8668eb86..f63d5592 100644
 2.54.0 (Apple Git-157)
 
 
-From 6dff175715303bf4035531a2340952b9a4a312f1 Mon Sep 17 00:00:00 2001
+From d692878c9fa556a15167fc54a87ee308c2ace3c3 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 23 Oct 2026 23:25:55 -0600
-Subject: [PATCH 08/84] vkd3d: Typed resources that aren't UAVs only take views
+Subject: [PATCH 08/85] vkd3d: Typed resources that aren't UAVs only take views
  of their format or its sRGB one.
 
 The integer formats in their compatibility lists are for UAV clears. Listing them makes MoltenVK create render
@@ -571,10 +571,10 @@ index 5a29d2dc..3b59c72c 100644
 2.54.0 (Apple Git-157)
 
 
-From 139e3c66b78852928297909476a169e6afd4dc7d Mon Sep 17 00:00:00 2001
+From 98e55e54dd8fc15d5975a8e0e3e22f8a4c0f6df7 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Fri, 23 Oct 2026 23:52:01 -0600
-Subject: [PATCH 09/84] MoltenVK: root CBVs as push descriptors, no staggered
+Subject: [PATCH 09/85] MoltenVK: root CBVs as push descriptors, no staggered
  submits; fix EndRenderPass state tracking
 
 ---
@@ -647,10 +647,10 @@ index 8a552e22..da4361dd 100644
 2.54.0 (Apple Git-157)
 
 
-From f91129828de5cc7231c0c01e4e4d62885f5bafa9 Mon Sep 17 00:00:00 2001
+From 9fdbff835c4521b10124a6c0c80ee01f3ac6b853 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Sat, 24 Oct 2026 00:34:44 -0600
-Subject: [PATCH 10/84] swapchain: on MoltenVK, release the frame latency
+Subject: [PATCH 10/85] swapchain: on MoltenVK, release the frame latency
  waitable at GPU completion instead of present wait
 
 MoltenVK completes present waits once the frame is on screen, which serialized
@@ -709,10 +709,10 @@ index 14e8f01c..13318a0e 100644
 2.54.0 (Apple Git-157)
 
 
-From 326b36a8542a475f213346bda4cea2c5fdebe7b3 Mon Sep 17 00:00:00 2001
+From 9e303c696a2f916f768a9f2d39803e506dcf6ab6 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Sat, 24 Oct 2026 00:47:45 -0600
-Subject: [PATCH 11/84] swapchain: log the app's frame latency;
+Subject: [PATCH 11/85] swapchain: log the app's frame latency;
  VKD3D_SWAPCHAIN_MIN_FRAME_LATENCY raises its floor
 
 ---
@@ -772,10 +772,10 @@ index 13318a0e..973db1a2 100644
 2.54.0 (Apple Git-157)
 
 
-From d022b250dce36330b5fb4f702b6e71e7146d8343 Mon Sep 17 00:00:00 2001
+From e9674f12788b3aa0aadf3a118667d2b312387b82 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Sat, 24 Oct 2026 03:33:43 -0600
-Subject: [PATCH 12/84] command: keep render passes open across read-only
+Subject: [PATCH 12/85] command: keep render passes open across read-only
  texture transitions
 
 Read-after-read needs no synchronization; on MoltenVK image layouts don't exist either.
@@ -866,10 +866,10 @@ index c98c5d95..51b07d21 100644
 2.54.0 (Apple Git-157)
 
 
-From 246827c6974aa48490448251d5f4eff2d0210e43 Mon Sep 17 00:00:00 2001
+From 83c7e30eab500645b2228384893de8f2b50f14e6 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Sat, 24 Oct 2026 09:00:57 -0600
-Subject: [PATCH 13/84] MoltenVK: keep render passes open across UAV barriers
+Subject: [PATCH 13/85] MoltenVK: keep render passes open across UAV barriers
  while the pass draws without UAVs; shaders record UAV use
  (VKD3D_SHADER_META_FLAG_USES_UAV)
 
@@ -1161,10 +1161,10 @@ index 058cad17..33f998be 100644
 2.54.0 (Apple Git-157)
 
 
-From f0dd35b2cb275195f9c037e272126fce3bc6be72 Mon Sep 17 00:00:00 2001
+From 5f7bd76b24b612f1664049d98d80c7b4a30aebf1 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Mon, 26 Oct 2026 12:28:26 -0600
-Subject: [PATCH 14/84] MoltenVK: fewer render pass ends and cheaper per-draw
+Subject: [PATCH 14/85] MoltenVK: fewer render pass ends and cheaper per-draw
  root state
 
 - Buffer transitions between read-only states no longer end the render pass on MoltenVK (COMMON,
@@ -2209,10 +2209,10 @@ index 33f998be..b15a8c29 100644
 2.54.0 (Apple Git-157)
 
 
-From 9e8c8f8ec74b17688c9273e9b79dade29fdbd0ca Mon Sep 17 00:00:00 2001
+From a3664f976b5b3e0df42a096847573e90d6603fff Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Mon, 26 Oct 2026 20:17:21 -0600
-Subject: [PATCH 15/84] swapchain: report the device's feature level in the
+Subject: [PATCH 15/85] swapchain: report the device's feature level in the
  Metal HUD, through winemetal.dll
 
 ---
@@ -2297,10 +2297,10 @@ index 973db1a2..94a4a01d 100644
 2.54.0 (Apple Git-157)
 
 
-From e6a485942a668aa67e0e5f605a2eeda03e4fdc7a Mon Sep 17 00:00:00 2001
+From 4c8c55125d48cc38f91296169b39c1fce79aa03f Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Mon, 26 Oct 2026 20:44:16 -0600
-Subject: [PATCH 16/84] device: only take a layered implementation's driver ID
+Subject: [PATCH 16/85] device: only take a layered implementation's driver ID
  when the driver names itself; set the layered properties' sType
 
 ---
@@ -2336,10 +2336,10 @@ index 562faba6..9f143295 100644
 2.54.0 (Apple Git-157)
 
 
-From c23d55bad905f4703b9a48761dfdb3deb045ace3 Mon Sep 17 00:00:00 2001
+From dae677ae0b8d69bc11edab02d8f58aa453b4c88f Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Mon, 26 Oct 2026 21:15:15 -0600
-Subject: [PATCH 17/84] query: pipeline statistics heaps on devices without
+Subject: [PATCH 17/85] query: pipeline statistics heaps on devices without
  pipelineStatisticsQuery record nothing and resolve to zeros instead of
  failing
 
@@ -2431,10 +2431,10 @@ index f4a620f4..cbd953f9 100644
 2.54.0 (Apple Git-157)
 
 
-From 2b20f885079353d330eb94ee485edf0d8cdaa10e Mon Sep 17 00:00:00 2001
+From 9c8d2daf84d020b26d90274db6a670b19d0957aa Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Mon, 26 Oct 2026 23:12:24 -0600
-Subject: [PATCH 18/84] raytracing: name the export, its state object's type
+Subject: [PATCH 18/85] raytracing: name the export, its state object's type
  and flags, and its export and collection counts when a shader identifier
  isn't found
 
@@ -2461,10 +2461,10 @@ index 043a9d42..8ea52013 100644
 2.54.0 (Apple Git-157)
 
 
-From 2b3205d33c1905f41ec1f1a211679a3b5db38b46 Mon Sep 17 00:00:00 2001
+From 5247b98aa87d1d5102e8bb1f7a672e94061ef8e8 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Mon, 26 Oct 2026 23:54:11 -0600
-Subject: [PATCH 19/84] raytracing: log each state object's exports, variants
+Subject: [PATCH 19/85] raytracing: log each state object's exports, variants
  and collections, and every hit group, collection or collection export a
  pipeline leaves out, with the reason
 
@@ -2553,10 +2553,10 @@ index 8ea52013..19e70b3a 100644
 2.54.0 (Apple Git-157)
 
 
-From a0ef0b859d336ef8766149db279f7f4c44371f65 Mon Sep 17 00:00:00 2001
+From 18f847b008fa6283a539bd93556cddad82f8ec0c Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 27 Oct 2026 06:34:35 -0600
-Subject: [PATCH 20/84] raytracing: INFO which variant each entry point lands
+Subject: [PATCH 20/85] raytracing: INFO which variant each entry point lands
  in, and each variant's pipeline, stage and group counts
 
 ---
@@ -2593,10 +2593,10 @@ index 19e70b3a..56596dd7 100644
 2.54.0 (Apple Git-157)
 
 
-From 0a190fac473b1e61c3b268fd19f6af9381207673 Mon Sep 17 00:00:00 2001
+From d4c14e3f20054f9fa943dc1cf959fb16a76003d0 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 27 Oct 2026 09:27:37 -0600
-Subject: [PATCH 21/84] MetalSharp trace flag:
+Subject: [PATCH 21/85] MetalSharp trace flag:
  METALSHARP_TRACE=<category>[+heavy] sets up the diagnostics for shader,
  present, memory, resource, sync, gpu and cpu problems, with logs in one
  folder per game; per-present, sync, resource, memory and pipeline compile
@@ -3386,10 +3386,10 @@ index 1fc181ab..50c90c50 100644
 2.54.0 (Apple Git-157)
 
 
-From fee87ef386e703cc5c83d750bf0f4d4857e1efb4 Mon Sep 17 00:00:00 2001
+From e83c120890ad15ef3c1bdeec4b5e425321c5412e Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 27 Oct 2026 09:47:35 -0600
-Subject: [PATCH 22/84] MetalSharp trace flag: gpu no longer turns on
+Subject: [PATCH 22/85] MetalSharp trace flag: gpu no longer turns on
  breadcrumbs, which need AMD_buffer_marker or
  NV_device_diagnostic_checkpoints; on MoltenVK the device then failed to
  create (games reported no D3D12 support)
@@ -3436,10 +3436,10 @@ index 97a8c9e3..7f6cc5db 100644
 2.54.0 (Apple Git-157)
 
 
-From fa2ef30143f38a1480160afde3dd74ea4570939c Mon Sep 17 00:00:00 2001
+From d8d067c3c20cf83d3a3030f6c5d6e47545b27431 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 27 Oct 2026 12:54:31 -0600
-Subject: [PATCH 23/84] Rendering without render targets uses one layer, not
+Subject: [PATCH 23/85] Rendering without render targets uses one layer, not
  the device maximum: Metal sized the pass's tile memory to 16384x16384 by its
  layers, 17 GiB, and every frame failed out of memory (The Witcher 3);
  pipeline caches are keyed on the sources that decide what a cached pipeline
@@ -3654,10 +3654,10 @@ index 00000000..a82672bf
 2.54.0 (Apple Git-157)
 
 
-From 1f87e629fa18338d90aa5ce8cedf91ddbbb24bec Mon Sep 17 00:00:00 2001
+From c2b26ac83894779d927098079445c9fba72a2512 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 27 Oct 2026 14:12:39 -0600
-Subject: [PATCH 24/84] Metal Shader Converter bridge for compute
+Subject: [PATCH 24/85] Metal Shader Converter bridge for compute
  (METALSHARP_MSC=1; MetalSharp-Wine docs/MSC-BRIDGE-CONTRACT.md): eligible
  DXIL compute PSOs are handed to MoltenVK as a blob of DXIL plus the flattened
  root signature, which Apple's converter turns into a Metal library without
@@ -5090,10 +5090,10 @@ index 06152a60..1b4a9668 100644
 2.54.0 (Apple Git-157)
 
 
-From b4e1794118b08d2bb833ff165c2fc4dc09cc014c Mon Sep 17 00:00:00 2001
+From ae19a2b6dd6256f79d2d2182f43ddd5905f332e5 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 27 Oct 2026 14:27:56 -0600
-Subject: [PATCH 25/84] vkd3d: Metal Shader Converter bridge on by default
+Subject: [PATCH 25/85] vkd3d: Metal Shader Converter bridge on by default
  (METALSHARP_MSC=0 turns it off)
 
 ---
@@ -5169,10 +5169,10 @@ index 1da79506..501f716c 100644
 2.54.0 (Apple Git-157)
 
 
-From aeb976030060f7c725fb127ce387ce5fafaf0868 Mon Sep 17 00:00:00 2001
+From 0955ddd1ef7615d46c33b1ea1bfb85f2bf6f4537 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 27 Oct 2026 14:41:56 -0600
-Subject: [PATCH 26/84] Metal Shader Converter bridge: SM 6.6 heap indexing;
+Subject: [PATCH 26/85] Metal Shader Converter bridge: SM 6.6 heap indexing;
  root signatures with CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED or
  SAMPLER_HEAP_DIRECTLY_INDEXED use the bridge, with the resource and sampler
  shadow heaps' addresses pushed after the top-level argument buffer (blob
@@ -5335,10 +5335,10 @@ index 1b4a9668..098d921e 100644
 2.54.0 (Apple Git-157)
 
 
-From d0f5431dc08ba765be8b3a9b00385e9282cb31d4 Mon Sep 17 00:00:00 2001
+From b977b09eac77d42beec77a33f0a75560b31470fb Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 27 Oct 2026 15:28:26 -0600
-Subject: [PATCH 27/84] vkd3d-shader: VKD3D_SHADER_META_FLAG_USES_TYPED_BUFFER,
+Subject: [PATCH 27/85] vkd3d-shader: VKD3D_SHADER_META_FLAG_USES_TYPED_BUFFER,
  set when the DXIL shader declares or reaches (heap-indexed included) a typed
  buffer SRV or UAV
 
@@ -5445,10 +5445,10 @@ index 20edc310..eee247f3 100644
 2.54.0 (Apple Git-157)
 
 
-From 33c7bdaff61e4daf17288b7fb2668cf201065f18 Mon Sep 17 00:00:00 2001
+From ac8f5071ce7c3c11bb91e38b9b3ca77fedc50a45 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 27 Oct 2026 15:28:26 -0600
-Subject: [PATCH 28/84] Metal Shader Converter bridge for graphics: PSOs of a
+Subject: [PATCH 28/85] Metal Shader Converter bridge for graphics: PSOs of a
  DXIL vertex and pixel shader (no stream output, dual-source blending or view
  instancing) get the converter's modules, with the vertex inputs' semantics
  and Vulkan locations in the vertex blob, and a vertex+fragment push-constant
@@ -6157,10 +6157,10 @@ index 098d921e..c6488414 100644
 2.54.0 (Apple Git-157)
 
 
-From 40340a4f7396192dc59a392c8b6a5d7597a9e919 Mon Sep 17 00:00:00 2001
+From adceea70182e858865159fe38632b06e1cd7348f Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 27 Oct 2026 15:41:17 -0600
-Subject: [PATCH 29/84] Metal Shader Converter bridge: METALSHARP_MSC=compute
+Subject: [PATCH 29/85] Metal Shader Converter bridge: METALSHARP_MSC=compute
  keeps graphics PSOs on SPIR-V; PSOs with the depth bounds test aren't tried
  with the bridge (MoltenVK emulates it in the fragment shader, so it refused
  them only after converting)
@@ -6242,10 +6242,10 @@ index c6488414..2bee60c3 100644
 2.54.0 (Apple Git-157)
 
 
-From 81a44124344b14e0ac53e4672a99ba9857f93880 Mon Sep 17 00:00:00 2001
+From 3eb0014d092dddf954a1c431a5ed24f1176acd53 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 27 Oct 2026 16:14:03 -0600
-Subject: [PATCH 30/84] METALSHARP_TRACE=gpu: check a bridge pipeline's
+Subject: [PATCH 30/85] METALSHARP_TRACE=gpu: check a bridge pipeline's
  arguments before each draw and dispatch (root descriptors without an address,
  tables without a heap or past it, heap indexing without a heap) and log the
  first 200 problems
@@ -6364,10 +6364,10 @@ index 2bee60c3..6e776d3e 100644
 2.54.0 (Apple Git-157)
 
 
-From e3102a0044f18cac76555186306c9d6c7fa9e20a Mon Sep 17 00:00:00 2001
+From 0171e08ed0cc69fbbfe0d67f48d6d4df0db58475 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Sun, 1 Nov 2026 16:33:54 -0700
-Subject: [PATCH 31/84] MetalSharp: MetalFX for the NGX bridge
+Subject: [PATCH 31/85] MetalSharp: MetalFX for the NGX bridge
  (IMTLD3D12CommandListExt) and MetalFX spatial upscaling at present
  (vkd3d.conf)
 
@@ -7176,10 +7176,10 @@ index 6e776d3e..f47eaae1 100644
 2.54.0 (Apple Git-157)
 
 
-From 32d99f814094c5c68bd26cb8e449e91064ef3535 Mon Sep 17 00:00:00 2001
+From 10af6f0a3bc3ad6567b39575c3c14b730e704bf1 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Sun, 1 Nov 2026 17:04:01 -0700
-Subject: [PATCH 32/84] MetalSharp: the MetalFX interface is VKD3D-Proton's own
+Subject: [PATCH 32/85] MetalSharp: the MetalFX interface is VKD3D-Proton's own
  (ID3D12GraphicsCommandListMetalFX), for this lane's NGX core
 
 ---
@@ -7541,10 +7541,10 @@ index f47eaae1..18d29d55 100644
 2.54.0 (Apple Git-157)
 
 
-From 3cea622c9bcb2d367f3206830553bc3593626694 Mon Sep 17 00:00:00 2001
+From 52522891d8c6822c771c80302db833b646bd41e0 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Sun, 1 Nov 2026 17:21:04 -0700
-Subject: [PATCH 33/84] MetalSharp: MetalFX swapchain upscaling where the back
+Subject: [PATCH 33/85] MetalSharp: MetalFX swapchain upscaling where the back
  buffers are smaller than the window (Wine reports the window's size as the
  smallest extent)
 
@@ -7577,10 +7577,10 @@ index 224c9776..021594d8 100644
 2.54.0 (Apple Git-157)
 
 
-From f579c6bd4628558053a94165866fc0be211e17c3 Mon Sep 17 00:00:00 2001
+From b98d5e1eecba5baf09f48fcd4773044022c610db Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Mon, 2 Nov 2026 21:32:57 -0700
-Subject: [PATCH 34/84] MetalSharp: METALSHARP_TRACE=sync reports the fences
+Subject: [PATCH 34/85] MetalSharp: METALSHARP_TRACE=sync reports the fences
  waited on when no Present comes
 
 A game that stops before its first frame, or between two, is usually waiting on a fence value nothing will
@@ -7940,10 +7940,10 @@ index 18d29d55..3ba53597 100644
 2.54.0 (Apple Git-157)
 
 
-From 3f1c23515a8b15d06f3e0dcb344ffc95b8640dba Mon Sep 17 00:00:00 2001
+From 27f87f198fd311ec3d20ac0cc7d77ad26442f1da Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Mon, 2 Nov 2026 22:12:55 -0700
-Subject: [PATCH 35/84] MetalSharp: WriteBufferImmediate's MARKER_IN writes are
+Subject: [PATCH 35/85] MetalSharp: WriteBufferImmediate's MARKER_IN writes are
  batched without buffer markers
 
 With no VK_AMD_buffer_marker (MoltenVK), a MARKER_IN write flushed the batch, which ended the render pass instance
@@ -7990,10 +7990,10 @@ index 3ba53597..341996c9 100644
 2.54.0 (Apple Git-157)
 
 
-From b1dccfcb80fbb842d8d5fc8e70e9d454491e3b5d Mon Sep 17 00:00:00 2001
+From e32d3154f332587ac9c0177defef265802936751 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Mon, 2 Nov 2026 23:22:35 -0700
-Subject: [PATCH 36/84] MetalSharp: MetalFX temporal upscales pass motion
+Subject: [PATCH 36/85] MetalSharp: MetalFX temporal upscales pass motion
  vectors at the output resolution on to MoltenVK
 
 ---
@@ -8054,10 +8054,10 @@ index ac7a4e38..0ce3c9d1 100644
 2.54.0 (Apple Git-157)
 
 
-From ec2e8eea51903e5ec9c93d7cb46647055f4f22fc Mon Sep 17 00:00:00 2001
+From 91f619d69346f41393df0cdabb95525306ba48f6 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Mon, 2 Nov 2026 23:28:14 -0700
-Subject: [PATCH 37/84] MetalSharp:
+Subject: [PATCH 37/85] MetalSharp:
  ID3D12GraphicsCommandListMetalFX::FrameInterpolate, on MoltenVK's MetalFX
  frame interpolator
 
@@ -8268,10 +8268,10 @@ index 0ce3c9d1..e006c484 100644
 2.54.0 (Apple Git-157)
 
 
-From 0d0dd61e6d8762c2cfde6781b0951ed68619a323 Mon Sep 17 00:00:00 2001
+From a48f52321a8d345600942dc3914643b2431c6146 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Mon, 2 Nov 2026 23:49:34 -0700
-Subject: [PATCH 38/84] MetalSharp: bridge pipelines get their static samplers;
+Subject: [PATCH 38/85] MetalSharp: bridge pipelines get their static samplers;
  logic operations and conservative rasterization stay on SPIR-V
 
 Metal Shader Converter reads a root signature's static samplers from a table whose address follows the root
@@ -8428,10 +8428,10 @@ index 341996c9..f7944434 100644
 2.54.0 (Apple Git-157)
 
 
-From d23992009b8bd39092c3f86707df83cf68aaec51 Mon Sep 17 00:00:00 2001
+From 0ae61382645451684f11f5ef3e93162c71e1b825 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Mon, 2 Nov 2026 23:58:55 -0700
-Subject: [PATCH 39/84] MetalSharp: R32G32B32 buffer SRVs on a device without
+Subject: [PATCH 39/85] MetalSharp: R32G32B32 buffer SRVs on a device without
  such texel buffer formats (Metal)
 
 The view is the single-component format over three times the elements, with bit 31 of its offset buffer size set,
@@ -8529,10 +8529,10 @@ index afbb475a..463104e4 100644
 2.54.0 (Apple Git-157)
 
 
-From 7ed5dae38bbadc5fd87e22ae2f83580fc7e4263c Mon Sep 17 00:00:00 2001
+From e41f49d7488d226c8d6512125dd655081068c4de Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 3 Nov 2026 00:03:32 -0700
-Subject: [PATCH 40/84] MetalSharp: VKD3D_METALFX_SPATIAL=1 or 0 asks for
+Subject: [PATCH 40/85] MetalSharp: VKD3D_METALFX_SPATIAL=1 or 0 asks for
  MetalFX spatial upscaling over vkd3d.conf
 
 ---
@@ -8575,10 +8575,10 @@ index e006c484..8ff166c3 100644
 2.54.0 (Apple Git-157)
 
 
-From b7492d297a64be4dd54b46fe44049c7489d81ba5 Mon Sep 17 00:00:00 2001
+From 60aac893191ba92d6a0c2528a3eec91fa8d66d93 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 3 Nov 2026 00:05:36 -0700
-Subject: [PATCH 41/84] MetalSharp: vkd3d.conf named by a Unix path
+Subject: [PATCH 41/85] MetalSharp: vkd3d.conf named by a Unix path
  (VKD3D_CONFIG_FILE=/...) is read from Wine's Z: drive
 
 ---
@@ -8607,10 +8607,10 @@ index 8ff166c3..87a12439 100644
 2.54.0 (Apple Git-157)
 
 
-From c423d054b0cb00aa2580c8a39d7d92ca0513b72e Mon Sep 17 00:00:00 2001
+From dc8206a93a79635c2f483139938f362798f1fdfe Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-MacBook-Air.local>
 Date: Tue, 3 Nov 2026 01:21:31 -0700
-Subject: [PATCH 42/84] MetalSharp: MetalFX spatial upscaling is asked for with
+Subject: [PATCH 42/85] MetalSharp: MetalFX spatial upscaling is asked for with
  back buffers larger than the window too (ELDEN RING drawn in a corner)
 
 ---
@@ -8649,10 +8649,10 @@ index 60e1b1c7..0f03c1bc 100644
 2.54.0 (Apple Git-157)
 
 
-From ca72595f2faaae33dfc8698f16cbde542cd75e3a Mon Sep 17 00:00:00 2001
+From 2eeeeb80afecf667c302426ff2647d9c388ee497 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Thu, 5 Nov 2026 12:53:53 -0700
-Subject: [PATCH 43/84] MetalSharp: a null RTAS descriptor keeps the null
+Subject: [PATCH 43/85] MetalSharp: a null RTAS descriptor keeps the null
  RTAS's address; ray queries keep VKD3D-Proton's SPIR-V
 
 A null acceleration-structure SRV is given the null RTAS's address (vkd3d_get_null_rtas_va) so ray queries through
@@ -8794,10 +8794,10 @@ index f7944434..0f3421b7 100644
 2.54.0 (Apple Git-157)
 
 
-From 16a478f21117f79084f47724315f1ed8afb944a3 Mon Sep 17 00:00:00 2001
+From b634b38a601a1d13247f0734fdd639ddfac3c0a8 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 02:33:15 -0700
-Subject: [PATCH 44/84] MetalSharp: typed buffers, depth-only passes and
+Subject: [PATCH 44/85] MetalSharp: typed buffers, depth-only passes and
  dual-source blending on Metal Shader Converter
 
 Typed buffers: the converter reads a typed buffer through its texel view, from element 0 and as wide as the view,
@@ -9100,10 +9100,10 @@ index 940980d2..aa277957 100644
 2.54.0 (Apple Git-157)
 
 
-From 31d029c35d3bd6a2bd9cd799b22dcdefbd3ebbfb Mon Sep 17 00:00:00 2001
+From 304c24ab45f103839f1e6a2a0073a979f90a9afc Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 02:45:13 -0700
-Subject: [PATCH 45/84] MetalSharp: mesh shaders on Metal Shader Converter
+Subject: [PATCH 45/85] MetalSharp: mesh shaders on Metal Shader Converter
 
 Graphics PSOs of a DXIL mesh shader, with or without an amplification shader, and a pixel shader (or none) go to the
 bridge as blobs of stage 3 (mesh) and 4 (amplification). Shaders using 64-bit atomics or barycentrics, which the
@@ -9329,10 +9329,10 @@ index aa277957..e4689abd 100644
 2.54.0 (Apple Git-157)
 
 
-From d2dd5cc975c8c96d1a69bb9a18c9ed34a6dae164 Mon Sep 17 00:00:00 2001
+From b10623f6e0de76d74914d0526c5cad6c69772eda Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 02:53:07 -0700
-Subject: [PATCH 46/84] MetalSharp: shaders with residency feedback stay on
+Subject: [PATCH 46/85] MetalSharp: shaders with residency feedback stay on
  SPIR-V
 
 Metal Shader Converter's CheckAccessFullyMapped reads false for mapped tiles (tests/d3d12 tiled3d, failing since the
@@ -9393,10 +9393,10 @@ index e4689abd..043e37c8 100644
 2.54.0 (Apple Git-157)
 
 
-From 9d2f6aae1a1473c4819bd58c2fa105aaa4c2de86 Mon Sep 17 00:00:00 2001
+From 297d8894c110ea4c31f40db00650f75ae3e6deaf Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 03:09:18 -0700
-Subject: [PATCH 47/84] MetalSharp: DXBC shaders on Metal Shader Converter
+Subject: [PATCH 47/85] MetalSharp: DXBC shaders on Metal Shader Converter
 
 Compute shaders, and vertex and pixel shaders, that are DXBC (SM 4.x/5.x) go to the bridge in blobs flagged
 VKD3D_MSC_BLOB_FLAG_DXBC, which MoltenVK converts to DXIL (DirectXShaderCompiler's dxilconv) before Metal Shader
@@ -9680,10 +9680,10 @@ index 0f3421b7..d1756346 100644
 2.54.0 (Apple Git-157)
 
 
-From a760a91270fce4fa088f032736be7c1000c3693a Mon Sep 17 00:00:00 2001
+From 84c72782b751950cb336eec92af482039ae8968d Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 03:14:39 -0700
-Subject: [PATCH 48/84] MetalSharp: PSOs that may sample with min/max filtering
+Subject: [PATCH 48/85] MetalSharp: PSOs that may sample with min/max filtering
  stay on SPIR-V
 
 Metal has sampler reduction only on Apple10 GPUs with macOS 26; elsewhere (M1 to M4) MoltenVK emulates min/max filtering
@@ -9808,10 +9808,10 @@ index d1756346..8ddc30a9 100644
 2.54.0 (Apple Git-157)
 
 
-From 4f3b5fe63f0103add051b9290680357813c20336 Mon Sep 17 00:00:00 2001
+From af87787f9a29e1e3a056fd9b4ea6cf68ffb42795 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 04:10:44 -0700
-Subject: [PATCH 49/84] MetalSharp: bridge draws and dispatches flush no SPIR-V
+Subject: [PATCH 49/85] MetalSharp: bridge draws and dispatches flush no SPIR-V
  bindings, and push only changed arguments
 
 A bridge pipeline reads only its top-level argument buffer, which comes from the root arguments as the application
@@ -9955,10 +9955,10 @@ index 8ddc30a9..c63bd6ea 100644
 2.54.0 (Apple Git-157)
 
 
-From 068ffa297e4b65f5b8feb55697ac7ca14f7b441a Mon Sep 17 00:00:00 2001
+From 5c7dd890b0b258068bca3d15217e88a66f09ae62 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 04:15:16 -0700
-Subject: [PATCH 50/84] MetalSharp: the bridge's typed views belong to their
+Subject: [PATCH 50/85] MetalSharp: the bridge's typed views belong to their
  shadow entries
 
 Views of exactly a D3D12 typed view were kept in their resource's view map, which keeps every view until the resource
@@ -10228,10 +10228,10 @@ index c63bd6ea..428a97f4 100644
 2.54.0 (Apple Git-157)
 
 
-From 77ad0505d29b5e8e8d13d707c0374cd01bbc5b99 Mon Sep 17 00:00:00 2001
+From b2db5cbfc8873fe48dc1154d0a86b7970f4cd59a Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 05:04:05 -0700
-Subject: [PATCH 51/84] MetalSharp: bridge view lifetimes, DXBC return types,
+Subject: [PATCH 51/85] MetalSharp: bridge view lifetimes, DXBC return types,
  and review fixes
 
 - A shadow entry no longer takes a reference to its resource's own view: vkd3d_view_map_destroy frees those
@@ -10525,10 +10525,10 @@ index 428a97f4..bcc27a8a 100644
 2.54.0 (Apple Git-157)
 
 
-From 4fd378de2ec8bdbb9fc6387f37e9b6d5c00eee3f Mon Sep 17 00:00:00 2001
+From 77e5219c4df8cea3768af7fd6cdbf929c9936393 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 06:09:59 -0700
-Subject: [PATCH 52/84] msc: keep shaders that write SV_CullDistance on SPIR-V
+Subject: [PATCH 52/85] msc: keep shaders that write SV_CullDistance on SPIR-V
 
 The Metal Shader Converter drops cull distances (it only warns
 "Unsupported: culldistance"), so a primitive with every cull distance
@@ -10618,10 +10618,10 @@ index fa791c5f..861c4e2f 100644
 2.54.0 (Apple Git-157)
 
 
-From e26a05df26a657b9116fc26913333490dc25ae9c Mon Sep 17 00:00:00 2001
+From 57958733d1aa2783002af22a25b401400081e0c7 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 07:18:13 -0700
-Subject: [PATCH 53/84] vkd3d: hoist predication patching again after the
+Subject: [PATCH 53/85] vkd3d: hoist predication patching again after the
  predicate is written
 
 Without conditional rendering, every predicated draw and dispatch is
@@ -10665,10 +10665,10 @@ index ce3eb375..ca6ae01b 100644
 2.54.0 (Apple Git-157)
 
 
-From a9e70786a07b24a3c2a73c8dabe81239d5970057 Mon Sep 17 00:00:00 2001
+From 0c3bd07e230c2953d405c584727a6b3eb16f37db Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 08:18:01 -0700
-Subject: [PATCH 54/84] msc: views and samplers made after a bridge PSO switch
+Subject: [PATCH 54/85] msc: views and samplers made after a bridge PSO switch
  it to SPIR-V
 
 A typed buffer SRV of three 32-bit components reads zeros through the
@@ -11073,10 +11073,10 @@ index bcc27a8a..1573c921 100644
 2.54.0 (Apple Git-157)
 
 
-From 7351b54843223499438dfc8702006f7cf0be146a Mon Sep 17 00:00:00 2001
+From fbfec1f7907c1adbb9690eee241dc8d737ce9bb0 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 08:22:33 -0700
-Subject: [PATCH 55/84] msc: compile the ExecuteIndirect SPIR-V pipeline with
+Subject: [PATCH 55/85] msc: compile the ExecuteIndirect SPIR-V pipeline with
  the PSO
 
 ExecuteIndirect with a state template writes root arguments in
@@ -11164,10 +11164,10 @@ index 1573c921..d054f139 100644
 2.54.0 (Apple Git-157)
 
 
-From 9737cb62db13cf46e0f0392c46e956498ab37ee3 Mon Sep 17 00:00:00 2001
+From 59ab39b4c5834dd51fa053218dc52caceafcd8ba Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 08:37:46 -0700
-Subject: [PATCH 56/84] msc: push only the bytes of the argument buffer that
+Subject: [PATCH 56/85] msc: push only the bytes of the argument buffer that
  changed
 
 After a push of the same layout, a bridge draw or dispatch pushes the
@@ -11233,10 +11233,10 @@ index 809aa36e..4731752d 100644
 2.54.0 (Apple Git-157)
 
 
-From f93b1c0b95f08502ed2ed581749bdbb345bbe3b0 Mon Sep 17 00:00:00 2001
+From 1aaec9feb7764d69509a466b8462b6d2fd25b2d5 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 08:47:48 -0700
-Subject: [PATCH 57/84] msc: depth bounds PSOs take the bridge where Metal has
+Subject: [PATCH 57/85] msc: depth bounds PSOs take the bridge where Metal has
  the test
 
 Metal has a depth bounds test on Apple10 GPUs with macOS 26, which
@@ -11306,10 +11306,10 @@ index d054f139..9abfbe2c 100644
 2.54.0 (Apple Git-157)
 
 
-From e6d255c1da1edc1bddd4ac23bae77214437a8296 Mon Sep 17 00:00:00 2001
+From 9ddc6625843e0988ffdcecdad93e66074c24193b Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 08:54:13 -0700
-Subject: [PATCH 58/84] vkd3d: defer global UAV barriers in render passes too
+Subject: [PATCH 58/85] vkd3d: defer global UAV barriers in render passes too
 
 On MoltenVK, a UAV barrier in a render pass whose pipeline uses no UAVs is
 deferred to the end of the pass or the first draw that uses UAVs, so the
@@ -11349,10 +11349,10 @@ index 4731752d..afc9f341 100644
 2.54.0 (Apple Git-157)
 
 
-From 874c6affbf5d88711fda986401c15545a997daef Mon Sep 17 00:00:00 2001
+From eac2646a81610903d78a6fab715e8ccab68fab59 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 09:01:20 -0700
-Subject: [PATCH 59/84] MetalSharp: R10G10B10A2_UINT vertex inputs unpacked in
+Subject: [PATCH 59/85] MetalSharp: R10G10B10A2_UINT vertex inputs unpacked in
  the vertex shader
 
 Metal (and so MoltenVK) has no R10G10B10A2_UINT vertex format, and pipelines using
@@ -11498,10 +11498,10 @@ index 9abfbe2c..d00480ee 100644
 2.54.0 (Apple Git-157)
 
 
-From 54c01a227cbdbead3c73e2f5e2b24da77a617965 Mon Sep 17 00:00:00 2001
+From a5ff425a50c40ed4606eb2d1cc6e96253bcadef6 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 09:21:58 -0700
-Subject: [PATCH 60/84] MetalSharp: sampler LOD bias on the bridge without
+Subject: [PATCH 60/85] MetalSharp: sampler LOD bias on the bridge without
  Metal's, min/max samplers on it with
 
 Metal samplers have a LOD bias and min/max reduction only on Apple10 GPUs with
@@ -11915,10 +11915,10 @@ index d00480ee..a70fd209 100644
 2.54.0 (Apple Git-157)
 
 
-From 3d79f6b96e851936b6d9a42f4c1f804e03442c8f Mon Sep 17 00:00:00 2001
+From 559e136bcb29f4c2a1301643652a3958d16a6532 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 09:40:13 -0700
-Subject: [PATCH 61/84] MetalSharp: ResourceMinLODClamp on the bridge
+Subject: [PATCH 61/85] MetalSharp: ResourceMinLODClamp on the bridge
 
 The converter clamps samples to the texture entry's metadata
 (IRCompatibilityFlagTextureMinLODClamp), counted from the view's first mip:
@@ -12222,10 +12222,10 @@ index a70fd209..cd176713 100644
 2.54.0 (Apple Git-157)
 
 
-From 8ef922b438d6393d249ac20d8f737b185b708c14 Mon Sep 17 00:00:00 2001
+From 56eb90a6b72e2cc1510b6da1f9574f056ccc1a96 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 10:12:23 -0700
-Subject: [PATCH 62/84] MetalSharp: D24 depth bias in D24 units on emulated D24
+Subject: [PATCH 62/85] MetalSharp: D24 depth bias in D24 units on emulated D24
 
 Where D24 is emulated with 32-bit float depth (Apple GPUs), depth bias scales with
 each primitive's depth exponent: a D24 shadow map at depth 0.1 got an eighth of its
@@ -12387,10 +12387,10 @@ index cd176713..cd07ac54 100644
 2.54.0 (Apple Git-157)
 
 
-From 40eedb46a79de86ebb76b66542f0a8d1e28f3bb7 Mon Sep 17 00:00:00 2001
+From 5b9709c31bdc576119741e96a60d995292f42613 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 10:38:40 -0700
-Subject: [PATCH 63/84] MetalSharp: the bridge reuses typed views of a buffer's
+Subject: [PATCH 63/85] MetalSharp: the bridge reuses typed views of a buffer's
  ranges
 
 Each typed buffer descriptor whose range isn't the resource's own got a texel view of
@@ -12495,10 +12495,10 @@ index cd07ac54..bd2f9e1c 100644
 2.54.0 (Apple Git-157)
 
 
-From b59a43b0dc15127d5201a1f3088df97cffbf8905 Mon Sep 17 00:00:00 2001
+From fdf8c563eb465e28277d042814ef372a14e90c3a Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 12:16:40 -0700
-Subject: [PATCH 64/84] MetalSharp: shader cache blob version 8
+Subject: [PATCH 64/85] MetalSharp: shader cache blob version 8
 
 Explicit LOD comparisons now count as explicit LOD samples (dxil-spirv),
 so cached shader reports from before are stale.
@@ -12526,10 +12526,10 @@ index 9b08d264..af9ed352 100644
 2.54.0 (Apple Git-157)
 
 
-From e1bde7752a22fa0999d6862672af73acc087859c Mon Sep 17 00:00:00 2001
+From 7b92db1c1762564c2f501d8e44eff890395a1bf3 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 14:29:57 -0700
-Subject: [PATCH 65/84] msc: keep pixel shaders writing SV_StencilRef on SPIR-V
+Subject: [PATCH 65/85] msc: keep pixel shaders writing SV_StencilRef on SPIR-V
 
 The Metal Shader Converter marks the output air.StencilRef where Metal's
 attribute is air.stencil, so Metal ignores it and stencil REPLACE writes
@@ -12613,10 +12613,10 @@ index ff8f5a46..caca3807 100644
 2.54.0 (Apple Git-157)
 
 
-From 1139ad585edd5bb796c93f25a83dce3d1da8c892 Mon Sep 17 00:00:00 2001
+From 28ada849c9aad9f6028d3d36540d6877ea3acd22 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 6 Nov 2026 14:40:58 -0700
-Subject: [PATCH 66/84] msc: the DXBC scanner's customdata opcode is 53 (0x35),
+Subject: [PATCH 66/85] msc: the DXBC scanner's customdata opcode is 53 (0x35),
  not 35 (imad)
 
 For DXBC without reflection (stripped, as games ship them) the bridge scans the
@@ -12652,10 +12652,10 @@ index caca3807..ff372f0f 100644
 2.54.0 (Apple Git-157)
 
 
-From a6073b4c63a158de7eea68a0d97c0583e6c95e58 Mon Sep 17 00:00:00 2001
+From 512ca1e198d15ba8626ead1173f758103e1f6597 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Mon, 9 Nov 2026 19:58:49 -0700
-Subject: [PATCH 67/84] MetalSharp: ExecuteIndirect changes push descriptor
+Subject: [PATCH 67/85] MetalSharp: ExecuteIndirect changes push descriptor
  root CBVs with MoltenVK's token
 
 Root CBVs are push descriptors on MoltenVK (Metal constant buffers, which read faster than through a raw VA), and
@@ -12745,10 +12745,10 @@ index bd2f9e1c..10299bde 100644
 2.54.0 (Apple Git-157)
 
 
-From f540282821140130b65979ad97e07f13eecb9c2e Mon Sep 17 00:00:00 2001
+From 4dd42dc22d9bd625d342644b83ad2d481fa57c04 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Sun, 15 Nov 2026 12:56:38 -0700
-Subject: [PATCH 68/84] MetalSharp: CPU-only descriptor heaps are host-only
+Subject: [PATCH 68/85] MetalSharp: CPU-only descriptor heaps are host-only
  pools on MoltenVK
 
 A descriptor heap without D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE was a host-only pool only with the mutable
@@ -12780,10 +12780,10 @@ index 5305f79e..78854349 100644
 2.54.0 (Apple Git-157)
 
 
-From 197e4d87c47423eb7f8a018ff6dab6eff41168a8 Mon Sep 17 00:00:00 2001
+From 188832225ea78aeec7114df7a3e70f56d6438626 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Sun, 15 Nov 2026 12:56:38 -0700
-Subject: [PATCH 69/84] MetalSharp: enhanced barriers keep the render pass open
+Subject: [PATCH 69/85] MetalSharp: enhanced barriers keep the render pass open
  on MoltenVK where ResourceBarrier does
 
 ResourceBarrier() skips read-to-read transitions and defers UAV barriers past draws that use no UAVs on MoltenVK, so
@@ -12915,10 +12915,10 @@ index cefc98e2..4f99e327 100644
 2.54.0 (Apple Git-157)
 
 
-From 9d54f1aab65fb5e329fc620b2ce8499b6a3f3a94 Mon Sep 17 00:00:00 2001
+From 630612dd8810948191fb6462996e5d0870f6c514 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Sun, 15 Nov 2026 13:20:12 -0700
-Subject: [PATCH 70/84] MetalSharp: SyncInterval above 1 sets a relative
+Subject: [PATCH 70/85] MetalSharp: SyncInterval above 1 sets a relative
  present target when present timing has no feedback
 
 Present timing feeds on present wait, which is off on MoltenVK, so a SyncInterval of 2 to 4 presented every refresh
@@ -13024,10 +13024,10 @@ index 0f03c1bc..e5aa770c 100644
 2.54.0 (Apple Git-157)
 
 
-From e2eae80b40c62cfc9b3a08944f856d01fd2d9e88 Mon Sep 17 00:00:00 2001
+From 8dbddbcce3089373012f2b431d3956bfdaeac0bd Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Sun, 15 Nov 2026 13:39:55 -0700
-Subject: [PATCH 71/84] MetalSharp: ExecuteIndirect writes root arguments into
+Subject: [PATCH 71/85] MetalSharp: ExecuteIndirect writes root arguments into
  a converter pipeline's top-level argument buffer
 
 A command signature with root constants or root descriptors made ExecuteIndirect switch a Metal Shader Converter
@@ -13273,10 +13273,10 @@ index 10299bde..080d304b 100644
 2.54.0 (Apple Git-157)
 
 
-From 16112d34843f87d025b46d8dc4f5ad8c18c059a5 Mon Sep 17 00:00:00 2001
+From 5a4d263c4d8191af2ad2da241bf4c64ce4793e9f Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Sun, 15 Nov 2026 14:05:13 -0700
-Subject: [PATCH 72/84] MetalSharp: dispatch-only ExecuteIndirect with a count
+Subject: [PATCH 72/85] MetalSharp: dispatch-only ExecuteIndirect with a count
  buffer goes through generated commands on MoltenVK; bridge PSOs compile
  SPIR-V for ExecuteIndirect only when it needs it
 
@@ -13382,10 +13382,10 @@ index 080d304b..25af995b 100644
 2.54.0 (Apple Git-157)
 
 
-From 996f2fe29f8430a45e986b1ec84cb9bca7dad567 Mon Sep 17 00:00:00 2001
+From 2a829ced99e8f6e7397bb3de877cc167af911abe Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Sun, 15 Nov 2026 14:42:18 -0700
-Subject: [PATCH 73/84] MetalSharp: tessellation PSOs of DXIL shaders go
+Subject: [PATCH 73/85] MetalSharp: tessellation PSOs of DXIL shaders go
  through the Metal Shader Converter bridge
 
 A PSO with DXIL vertex, hull and domain shaders (no geometry shader) gets the converter's modules for them, in blob
@@ -13755,10 +13755,10 @@ index 25af995b..70d6b826 100644
 2.54.0 (Apple Git-157)
 
 
-From f42d18209efb8bae4565475c0bcd8447a3f3b2cc Mon Sep 17 00:00:00 2001
+From 3718a6880230418f0e0ebb6e536463a2bf3e97fe Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Sun, 15 Nov 2026 16:11:33 -0700
-Subject: [PATCH 74/84] MetalSharp: VKD3D_MSC_EXECUTE_INDIRECT=0 keeps
+Subject: [PATCH 74/85] MetalSharp: VKD3D_MSC_EXECUTE_INDIRECT=0 keeps
  ExecuteIndirect on SPIR-V pipelines
 
 Turns off the converter's ExecuteIndirect layouts (root arguments written into
@@ -13824,10 +13824,10 @@ index 70d6b826..8eaaba81 100644
 2.54.0 (Apple Git-157)
 
 
-From 03abfd9a6e1250cd07e008d5b762f0980805c067 Mon Sep 17 00:00:00 2001
+From e2fdd56a36eb2774fdc3388c83e49f07de62b075 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Sun, 15 Nov 2026 16:24:05 -0700
-Subject: [PATCH 75/84] MetalSharp: ID3D12GraphicsCommandListMetalFX1, a
+Subject: [PATCH 75/85] MetalSharp: ID3D12GraphicsCommandListMetalFX1, a
  temporal upscale with a reactive mask, jittered motion vectors and region
  offsets
 
@@ -14050,10 +14050,10 @@ index 87a12439..19cac7f3 100644
 2.54.0 (Apple Git-157)
 
 
-From 31a8456d10d901c233eba785ad6c837857cd3935 Mon Sep 17 00:00:00 2001
+From d84aee867c3f184a0670e371eaa4122dd77f6c92 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Sun, 22 Nov 2026 20:03:17 -0700
-Subject: [PATCH 76/84] MetalSharp: NEON for descriptor copies, spin waits and
+Subject: [PATCH 76/85] MetalSharp: NEON for descriptor copies, spin waits and
  the bridge's root argument pushes
 
 An ARM64X build has neither half on SSE2 (AArch64, and ARM64EC, which defines __arm64ec__ and not __aarch64__), so
@@ -14258,10 +14258,10 @@ index 311bf702..e9f14414 100644
 2.54.0 (Apple Git-157)
 
 
-From e5cf59fcbdd52afe7faf423db3081cbf00ad0429 Mon Sep 17 00:00:00 2001
+From 77ba8812e6372272e0d32c843336174fae3216e0 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Sun, 22 Nov 2026 20:10:34 -0700
-Subject: [PATCH 77/84] MetalSharp: CopyDescriptors finds each set's runs with
+Subject: [PATCH 77/85] MetalSharp: CopyDescriptors finds each set's runs with
  bit scans, and copies its metadata inline
 
 On MoltenVK, d3d12_desc_copy_range() is CopyDescriptors' and CopyDescriptorsSimple's path for more than one
@@ -14748,10 +14748,10 @@ index 78854349..016891a7 100644
 2.54.0 (Apple Git-157)
 
 
-From 3cac97ec65b754877884e0ce580afce2e2147fe3 Mon Sep 17 00:00:00 2001
+From c2de96c9d09b8d0946161b5d866d9e80d0f968e7 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-Mac-Mini.local>
 Date: Sat, 5 Dec 2026 21:04:02 -0700
-Subject: [PATCH 78/84] MetalSharp: DXIL compute PSOs go to the converter
+Subject: [PATCH 78/85] MetalSharp: DXIL compute PSOs go to the converter
  without compiling SPIR-V first
 
 The bridge decided a compute PSO from the meta of its SPIR-V compile, which a PSO
@@ -15077,10 +15077,10 @@ index 8eaaba81..22c11e52 100644
 2.54.0 (Apple Git-157)
 
 
-From 162d119f69ff90b7e7c223f33ba1e7e753ae8ab4 Mon Sep 17 00:00:00 2001
+From b544728946f3b6131e3fea477f16c7b96fd2386e Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-Mac-Mini.local>
 Date: Tue, 8 Dec 2026 07:41:00 -0700
-Subject: [PATCH 79/84] MetalSharp: barriers of the UAV state keep the transfer
+Subject: [PATCH 79/85] MetalSharp: barriers of the UAV state keep the transfer
  stage on MoltenVK
 
 Metal orders a command buffer's encoders only by fences, which MoltenVK makes
@@ -15115,10 +15115,10 @@ index f2266610..aa15a098 100644
 2.54.0 (Apple Git-157)
 
 
-From 8996236164424e137abba2d1aec0eb1518ec3c9b Mon Sep 17 00:00:00 2001
+From b6675b08ce78b0f7f30518a36b4a883cc5483e89 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-Mac-Mini.local>
 Date: Tue, 8 Dec 2026 07:41:00 -0700
-Subject: [PATCH 80/84] MetalSharp: aliasing barriers keep the render pass open
+Subject: [PATCH 80/85] MetalSharp: aliasing barriers keep the render pass open
  on MoltenVK
 
 Streaming allocators put hundreds of aliasing barriers naming no resource
@@ -15272,10 +15272,10 @@ index 22c11e52..b908323f 100644
 2.54.0 (Apple Git-157)
 
 
-From ddcc2ebfadb954f1686f131cfa1a1d6bcbf698ed Mon Sep 17 00:00:00 2001
+From 8569f8e68b56622f42646a40ac2796311815ced4 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-Mac-Mini.local>
 Date: Tue, 8 Dec 2026 19:53:45 -0700
-Subject: [PATCH 81/84] MetalSharp: the Vulkan driver beneath a layer is asked
+Subject: [PATCH 81/85] MetalSharp: the Vulkan driver beneath a layer is asked
  for only of a layer on Vulkan
 
 Wine's winevulkan (11.23) converts VkPhysicalDeviceLayeredApiVulkanPropertiesKHR
@@ -15361,10 +15361,10 @@ index 5e2d3336..e3cf8df7 100644
 2.54.0 (Apple Git-157)
 
 
-From a2b36f0e36ce5dba72d61cb7b1a9c2e38b1166d7 Mon Sep 17 00:00:00 2001
+From 639dced7fbcd4b51d3f057066438a53afa2ca971 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@Averys-Mac-Mini.local>
 Date: Wed, 9 Dec 2026 06:17:12 -0700
-Subject: [PATCH 82/84] MetalSharp: tiled resources keep their tier on MoltenVK
+Subject: [PATCH 82/85] MetalSharp: tiled resources keep their tier on MoltenVK
  without aliased or strict residency
 
 MoltenVK no longer reports sparseResidencyAliased or residencyNonResidentStrict: Metal keeps sparse
@@ -15423,7 +15423,7 @@ index e3cf8df7..f7c1735d 100644
 From 094d3506b68068608e9db2ed1ea4b393d6486d3f Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 11 Dec 2026 16:47:54 -0700
-Subject: [PATCH 83/84] MetalSharp: frame rate limits apply without present
+Subject: [PATCH 83/85] MetalSharp: frame rate limits apply without present
  wait
 
 The wait thread ran the frame rate limiter only with present wait, which is off on MoltenVK, so VKD3D_FRAME_RATE and
@@ -15502,7 +15502,7 @@ index e5aa770c..038538b6 100644
 From 879e35adb500d5cb3350cb29b9af6d0e8f674511 Mon Sep 17 00:00:00 2001
 From: Avery Felts <averyfelts@aol.com>
 Date: Fri, 11 Dec 2026 16:48:30 -0700
-Subject: [PATCH 84/84] MetalSharp: the refresh rate is polled again as
+Subject: [PATCH 84/85] MetalSharp: the refresh rate is polled again as
  presents go on without present timing feedback
 
 Without present wait (MoltenVK), present timing has no feedback to say that the timing properties changed, and the
@@ -15531,6 +15531,44 @@ index 038538b6..49260ac0 100644
  
      /* If no QueuePresentKHRs successfully commits a present ID, we'll fallback to a normal queue signal. */
      chain->present.present_id_valid = false;
+-- 
+2.54.0 (Apple Git-157)
+
+
+From 12d5b57a0eb63410125859645762e53be87f89e7 Mon Sep 17 00:00:00 2001
+From: Avery Felts <averyfelts@aol.com>
+Date: Mon, 14 Dec 2026 09:08:03 -0700
+Subject: [PATCH 85/85] MetalSharp: mutable descriptor bindings are opt-in on
+ MoltenVK
+
+---
+ libs/vkd3d/state.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/libs/vkd3d/state.c b/libs/vkd3d/state.c
+index 8274a8b8..c4b60846 100644
+--- a/libs/vkd3d/state.c
++++ b/libs/vkd3d/state.c
+@@ -8057,6 +8057,7 @@ bool vkd3d_bindless_supports_embedded_mutable_type(struct d3d12_device *device,
+ 
+ static bool vkd3d_bindless_supports_mutable_type(struct d3d12_device *device, uint32_t bindless_flags)
+ {
++    char env[VKD3D_PATH_MAX];
+     VkDescriptorType descriptor_types[VKD3D_MAX_MUTABLE_DESCRIPTOR_TYPES];
+     const struct vkd3d_vk_device_procs *vk_procs = &device->vk_procs;
+     VkDescriptorSetLayoutBindingFlagsCreateInfo binding_flags;
+@@ -8078,6 +8079,11 @@ static bool vkd3d_bindless_supports_mutable_type(struct d3d12_device *device, ui
+     if (!device->device_info.mutable_descriptor_features.mutableDescriptorType)
+         return false;
+ 
++    /* Games have only been tested with separate bindings on MoltenVK, so mutable ones have to be asked for. */
++    if (device->device_info.vulkan_1_2_properties.driverID == VK_DRIVER_ID_MOLTENVK &&
++            !(vkd3d_get_env_var("VKD3D_MOLTENVK_MUTABLE_DESCRIPTORS", env, sizeof(env)) && !strcmp(env, "1")))
++        return false;
++
+     mutable_info.sType = VK_STRUCTURE_TYPE_MUTABLE_DESCRIPTOR_TYPE_CREATE_INFO_EXT;
+     mutable_info.pNext = NULL;
+     mutable_info.pMutableDescriptorTypeLists = &mutable_list;
 -- 
 2.54.0 (Apple Git-157)
 

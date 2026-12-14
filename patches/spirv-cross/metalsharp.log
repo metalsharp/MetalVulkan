@@ -1,3 +1,11 @@
+eac0d2a3 MSL: rays of no length, arrays of hit objects
+3459d35c MSL: ray queries in geometry shaders, and idle threads that fill the SIMD-groups of mesh functions with ray queries
+53f1c59f MSL: cooperative vectors and subgroups in geometry shaders
+29fefb70 MSL: pass the depth through only when the shader has both depth builtins
+ba1bc76c MSL: advanced blend operations in fragment shaders
+168bff25 MSL: several descriptor types in one binding: open-ended arrays and const elements, and atomics first in mesh functions
+0377111a MSL: arrays in transform feedback buffers, and view index from device index in fragment shaders
+ac9d4d6d MSL: Cooperative vectors sized by specialization constants, ray payload arrays, matrix multiplies out of line in ray tracing stages
 d37299fb MSL: Support WorkgroupMemoryExplicitLayoutKHR
 33511a89 MSL: Depth clip control (-1 to 1) in mesh shaders
 074a13c7 MSL: Vertex inputs with no attribute read (0, 0, 0, 1)

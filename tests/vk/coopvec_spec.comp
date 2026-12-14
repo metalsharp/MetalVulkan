@@ -1,0 +1,29 @@
+#version 460
+// Cooperative vectors whose sizes are specialization constants, as vk_cooperative_vector_perf's are: an N-component
+// result of a K-component input through one hidden layer, plus vectors filled from constants (see coopvec_spec.c).
+#extension GL_NV_cooperative_vector : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+layout(local_size_x = 1) in;
+layout(constant_id = 0) const uint N = 1;
+layout(constant_id = 1) const uint K = 1;
+layout(constant_id = 2) const uint HALF_HIDDEN = 0;         // The hidden layer's size is an operation on it.
+const uint hidden = HALF_HIDDEN * 2u;
+layout(std430, set = 0, binding = 0) readonly buffer In { float x[]; } inb;
+layout(std430, set = 0, binding = 1) readonly buffer Mat { float m[]; } mat;   // K -> hidden, then hidden -> N
+layout(std430, set = 0, binding = 2) buffer Out { float o[]; } outb;
+
+void main()
+{
+    const int f32 = gl_ComponentTypeFloat32NV, rowMajor = gl_CooperativeVectorMatrixLayoutRowMajorNV;
+    coopvecNV<float, K> v;
+    coopVecLoadNV(v, inb.x, 0u);
+    coopvecNV<float, hidden> h;
+    coopVecMatMulNV(h, v, f32, mat.m, 0u, f32, hidden, K, rowMajor, false, K * 4u);
+    h = max(h, coopvecNV<float, hidden>(0.0));
+    coopvecNV<float, N> r;
+    coopVecMatMulNV(r, h, f32, mat.m, hidden * K * 4u, f32, N, hidden, rowMajor, false, hidden * 4u);
+    r = r + coopvecNV<float, N>(0.5);
+    coopVecStoreNV(r, outb.o, 0u);
+    outb.o[N] = float(r.length());
+    outb.o[N + 1u] = float(h.length());
+}
