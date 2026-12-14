@@ -1,0 +1,63 @@
+; GPU test shader for heapdraw.c: a fragment shader that samples image 3 of the resource heap with sampler 2 of the
+; sampler heap, both through the heaps' own variables, and multiplies by a uniform buffer that the pipeline maps to
+; push data.
+               OpCapability Shader
+               OpCapability UntypedPointersKHR
+               OpCapability DescriptorHeapEXT
+               OpCapability RuntimeDescriptorArray
+               OpExtension "SPV_KHR_untyped_pointers"
+               OpExtension "SPV_EXT_descriptor_heap"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %resources %samplers %root %color
+               OpExecutionMode %main OriginUpperLeft
+               OpDecorate %resources BuiltIn ResourceHeapEXT
+               OpDecorate %samplers BuiltIn SamplerHeapEXT
+               OpDecorateId %images ArrayStrideIdEXT %imageSize
+               OpDecorateId %samplerArray ArrayStrideIdEXT %samplerSize
+               OpDecorate %Root Block
+               OpMemberDecorate %Root 0 Offset 0
+               OpDecorate %root DescriptorSet 0
+               OpDecorate %root Binding 0
+               OpDecorate %color Location 0
+       %void = OpTypeVoid
+     %fnvoid = OpTypeFunction %void
+      %float = OpTypeFloat 32
+       %uint = OpTypeInt 32 0
+    %v2float = OpTypeVector %float 2
+    %v4float = OpTypeVector %float 4
+      %image = OpTypeImage %float 2D 0 0 0 1 Unknown
+    %sampler = OpTypeSampler
+    %sampled = OpTypeSampledImage %image
+  %imageSize = OpConstantSizeOfEXT %uint %image
+%samplerSize = OpConstantSizeOfEXT %uint %sampler
+     %images = OpTypeRuntimeArray %image
+%samplerArray = OpTypeRuntimeArray %sampler
+   %untyped = OpTypeUntypedPointerKHR UniformConstant
+       %Root = OpTypeStruct %v4float
+   %ptr_root = OpTypePointer Uniform %Root
+     %ptr_v4 = OpTypePointer Uniform %v4float
+    %ptr_out = OpTypePointer Output %v4float
+     %uint_0 = OpConstant %uint 0
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+    %float_0 = OpConstant %float 0
+       %half = OpConstant %float 0.5
+         %uv = OpConstantComposite %v2float %half %half
+  %resources = OpUntypedVariableKHR %untyped UniformConstant
+   %samplers = OpUntypedVariableKHR %untyped UniformConstant
+       %root = OpVariable %ptr_root Uniform
+      %color = OpVariable %ptr_out Output
+       %main = OpFunction %void None %fnvoid
+      %entry = OpLabel
+         %pi = OpUntypedAccessChainKHR %untyped %images %resources %uint_3
+          %i = OpLoad %image %pi
+         %ps = OpUntypedAccessChainKHR %untyped %samplerArray %samplers %uint_2
+          %s = OpLoad %sampler %ps
+         %si = OpSampledImage %sampled %i %s
+      %texel = OpImageSampleExplicitLod %v4float %si %uv Lod %float_0
+         %pr = OpAccessChain %ptr_v4 %root %uint_0
+      %scale = OpLoad %v4float %pr
+     %result = OpFMul %v4float %texel %scale
+               OpStore %color %result
+               OpReturn
+               OpFunctionEnd

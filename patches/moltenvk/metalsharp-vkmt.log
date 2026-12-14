@@ -1,3 +1,4 @@
+2e437ed8 Batched acceleration structure builds, faster ray dispatches, dynamic vertex input, H.265 decoding
 c2af0839 MoltenVK: the refresh rate follows the screen the window is on
 39fe309a MoltenVK: a present is complete once its frame is on screen
 be4e614b MoltenVK: a present wait with no deadline waits

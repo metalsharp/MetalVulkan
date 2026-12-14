@@ -16,7 +16,7 @@
 
 ___
 
-**Vulkan.** At its core is MetalSharp's MoltenVK, a Vulkan 1.4 driver for Metal with 220 extensions: It loads like any Vulkan driver: native macOS programs through the Vulkan loader, and
+**Vulkan.** At its core is MetalSharp's MoltenVK, a Vulkan 1.4 driver for Metal with 226 extensions: It loads like any Vulkan driver: native macOS programs through the Vulkan loader, and
 Windows programs through Wine's `winevulkan`. SPIR-V shaders go to Metal through SPIRV-Cross, and Direct3D 12's DXIL
 and DXBC ones straight through Apple's Metal Shader Converter. MetalFX does upscaling and frame generation, and
 Metal 4 is used where the system has it.
@@ -35,7 +35,7 @@ Measured on an Apple M6 (macOS 27.2):
 
 | | |
 | --- | --- |
-| Vulkan | **1.4**, 220 device and instance extensions, a portability driver |
+| Vulkan | **1.4**, 226 device and instance extensions, a portability driver |
 | Shader Model | **6.9** |
 | Feature levels | **12_1** by default; **12_2** with `MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING=1` |
 | Ray tracing | DXR **1.1** with that setting |

@@ -249,7 +249,22 @@ two turn ray tracing on and test the Metal 3 paths:
 | `MVK_CONFIG_RAY_TRACING_MIN_APPLE_FAMILY=9` | Report no ray tracing on GPUs before Apple family 9, which trace rays in compute. |
 | `MVK_CONFIG_CONSERVATIVE_RASTERIZATION=0` | Report no conservative rasterization, which is emulated. D3D12 feature level 12_1 needs it, so 12_0 is reported. |
 | `MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING=1` | Turn on MoltenVK's ray tracing pipelines: feature level 12_2 and DXR 1.1. |
+| `MVK_CONFIG_ACCELERATION_STRUCTURE_SERIALIZATION` | Which acceleration structure builds keep a copy of their geometry, which serializing one needs: `0` none, `1` all, `2` those after the app first makes a serialization query pool. The default is `1`, and `2` for VKD3D-Proton. |
 | `METALSHARP_METAL_VERSION=3` | Run MoltenVK as on macOS 14 and 15 (no MSL 4.0, Metal 4 family features, sampler reduction or sparse resources), to test the Metal 3 paths on a newer system. |
+
+### Acceleration structure builds and ray dispatches
+
+Builds, refits and instance conversions recorded together run in one Metal encoder, where the GPU overlaps them, and
+only a barrier that they need ends it. A build that keeps a copy of its geometry for serialization makes it on the GPU
+timeline in the same pass, and a rebuild or refit of the same size reuses the buffer.
+
+`vkCmdTraceRaysKHR` runs in 8x8 tiles, which keeps neighbouring rays together; indirect dispatches run in rows. A
+pipeline whose hit groups are all triangles with no any-hit shader traces as if its geometry were opaque, unless the
+ray's flags ask otherwise: nothing could tell the difference, and Metal skips its intersection functions.
+
+Acceleration structures can be placed in sparse buffers: their storage is then a Metal buffer of their own.
+
+Metal's intersection tests miss a ray that passes exactly through the shared corner of several boxes or triangles.
 
 ### Linear images
 
@@ -350,9 +365,11 @@ shader runs, and its accumulator holds the outer product's two vectors.
 - **Stages.** Every stage but geometry: Metal's compiler fails on geometry shaders, which MoltenVK runs as mesh
   shaders, that multiply matrices.
 - **Limits.** `maxCooperativeVectorComponents` is 256: Metal's compiler fails on some shaders with 1024 8-bit
-  components. A vector whose component count is a specialization constant is not supported, nor is an EXT matrix
-  type with specialization constant operands. `cooperativeVectorRobustBufferAccess` is not supported: matrix accesses
-  aren't bounds checked.
+  components. A vector's component count can be a specialization constant, whose value is fixed when the pipeline is
+  made; an EXT matrix type with specialization constant operands is not supported.
+  `cooperativeVectorRobustBufferAccess` is not supported: matrix accesses aren't bounds checked.
+- **Ray tracing stages.** Matrix multiplies are separate functions there, not inlined as elsewhere: Metal's compiler
+  fails on a ray tracing shader with several inlined.
 
 ### Shader execution reordering
 
@@ -457,19 +474,26 @@ device's residency set, since a heap can name any of them.
 - **`VK_EXT_extended_dynamic_state3`: depth clip range and tessellation domain origin.** Both change the shaders, so a
   pipeline that makes them dynamic is built once for each value it can take (up to four times), and draws use the
   build that matches the state set.
+- **`VK_EXT_vertex_input_dynamic_state`.** The vertex input state is part of Metal's pipeline and of the vertex shader's
+  code, so a pipeline is built for each vertex input state it is drawn with, at the first draw that uses it. That draw
+  waits for the build; later ones find it. Apps that know their vertex layouts should keep them in the pipeline.
 
 ### Video decoding
 
-`VK_KHR_video_queue`, `VK_KHR_video_decode_queue` and `VK_KHR_video_decode_h264` decode H.264 with VideoToolbox, on
-the first queue family:
+`VK_KHR_video_queue`, `VK_KHR_video_decode_queue`, `VK_KHR_video_decode_h264` and `VK_KHR_video_decode_h265` decode
+H.264 and H.265 with VideoToolbox, on the first queue family:
 
-- 8-bit 4:2:0 progressive streams, in the Baseline, Main and High profiles, up to 4096x4096 and level 5.2.
-- Pictures are `VK_FORMAT_G8_B8R8_2PLANE_420_UNORM` images. Metal's multi-planar images have one layer, so the decoded
+- **H.264.** 8-bit 4:2:0 progressive streams, in the Baseline, Main and High profiles, up to 4096x4096 and level 5.2.
+- **H.265.** 4:2:0 streams in the Main (8-bit) and Main 10 (8 or 10-bit) profiles, up to 8192x4320 and level 6.0.
+- 8-bit pictures are `VK_FORMAT_G8_B8R8_2PLANE_420_UNORM` images, 10-bit ones
+  `VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16`. Metal's multi-planar images have one layer, so the decoded
   picture buffer must be separate images (`VK_VIDEO_CAPABILITY_SEPARATE_REFERENCE_IMAGES_BIT_KHR`).
 - A decode waits in the GPU's timeline for VideoToolbox, then copies the decoded planes into the output image. The
   session keeps its own reference frames, so the DPB images aren't read; they're written like the output.
+- `VK_KHR_video_maintenance1` and `VK_KHR_video_maintenance2`: images and buffers made for any profile, and parameter
+  sets given with each picture instead of in a session parameters object.
 - Sessions and their parameters need no device memory, and queries of decode result status aren't supported.
-- H.265, AV1, VP9 and encoding aren't supported.
+- AV1, VP9 and encoding aren't supported.
 
 
 ## CPU paths on Apple Silicon

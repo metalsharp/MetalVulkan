@@ -370,7 +370,7 @@ int main(void)
     uint32_t qcount = 1;
     vkGetPhysicalDeviceQueueFamilyProperties2(c.physical, &qcount, &qprops);
     EXPECT_EQ("queue family 0 video decode", !!(qprops.queueFamilyProperties.queueFlags & VK_QUEUE_VIDEO_DECODE_BIT_KHR), 1);
-    EXPECT_EQ("queue family 0 codec ops", qvideo.videoCodecOperations, VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR);
+    EXPECT_EQ("queue family 0 decodes H.264", !!(qvideo.videoCodecOperations & VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR), 1);
 
     VkVideoDecodeH264ProfileInfoKHR h264_profile = { VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_PROFILE_INFO_KHR, NULL, sps.profile_idc,
                                                      VK_VIDEO_DECODE_H264_PICTURE_LAYOUT_PROGRESSIVE_KHR };
