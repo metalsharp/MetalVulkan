@@ -1,0 +1,16 @@
+#version 460
+// Binding 0 is one array of mutable descriptors: element 0 is a storage buffer, 1 a uniform buffer, 2 a storage image,
+// and 3 whatever was copied there.
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer Buffers { uint v[]; } buffers[4];
+layout(set = 0, binding = 0, std140) uniform Uniforms { uvec4 v; } uniforms[4];
+layout(set = 0, binding = 0, r32ui) uniform uimage2D images[4];
+layout(push_constant) uniform P { uint copied_is_uniform; } p;
+void main()
+{
+    buffers[0].v[0] = uniforms[1].v.y;
+    buffers[0].v[1] = imageLoad(images[2], ivec2(1, 0)).x;
+    buffers[0].v[2] = p.copied_is_uniform != 0 ? uniforms[3].v.x : buffers[3].v[2];
+    buffers[0].v[3] = buffers[0].v.length();
+    imageStore(images[2], ivec2(0, 0), uvec4(77));
+}

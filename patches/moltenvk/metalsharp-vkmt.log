@@ -1,3 +1,13 @@
+0c6e745b Ray tracing: updates, copies and bindings that were refused
+7ec1f1ce Ray queries in mesh and geometry shaders find every hit, ray recursion up to 31 deep, and groups of library shaders
+cea67b7b Support subgroups in geometry shaders
+38e23403 Add VK_KHR_video_encode_h264 and VK_KHR_video_encode_h265, and video result status queries
+6bb6643c Add VK_KHR_video_decode_av1, and decode H.264 and H.265 pictures without cropping them
+ffd40e2b Make integer color resolves wait for the render pass they resolve
+b20c0aeb Add VK_EXT_custom_resolve, and fix color attachment locations beyond the number of attachments
+87a808cc Add VK_EXT_blend_operation_advanced
+f6afc99f Add VK_EXT_mutable_descriptor_type
+9fac21b6 Add VK_EXT_graphics_pipeline_library and VK_KHR_pipeline_binary, and the pipeline's sample count for passes without attachments
 2e437ed8 Batched acceleration structure builds, faster ray dispatches, dynamic vertex input, H.265 decoding
 c2af0839 MoltenVK: the refresh rate follows the screen the window is on
 39fe309a MoltenVK: a present is complete once its frame is on screen

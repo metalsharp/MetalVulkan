@@ -241,8 +241,8 @@ there too.
 
 ## Reported features
 
-The first two leave out features that run slowly here, for games that pick a faster path without them. The other
-two turn ray tracing on and test the Metal 3 paths:
+The first two leave out features that run slowly here, for games that pick a faster path without them. The others turn
+ray tracing on, set what it keeps, try mutable descriptors and test the Metal 3 paths:
 
 | Variable | Effect |
 | --- | --- |
@@ -250,6 +250,7 @@ two turn ray tracing on and test the Metal 3 paths:
 | `MVK_CONFIG_CONSERVATIVE_RASTERIZATION=0` | Report no conservative rasterization, which is emulated. D3D12 feature level 12_1 needs it, so 12_0 is reported. |
 | `MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING=1` | Turn on MoltenVK's ray tracing pipelines: feature level 12_2 and DXR 1.1. |
 | `MVK_CONFIG_ACCELERATION_STRUCTURE_SERIALIZATION` | Which acceleration structure builds keep a copy of their geometry, which serializing one needs: `0` none, `1` all, `2` those after the app first makes a serialization query pool. The default is `1`, and `2` for VKD3D-Proton. |
+| `VKD3D_MOLTENVK_MUTABLE_DESCRIPTORS=1` | Have VKD3D-Proton use `VK_EXT_mutable_descriptor_type`: one binding for all of a descriptor heap's views, instead of one for each type. Not tested with games. |
 | `METALSHARP_METAL_VERSION=3` | Run MoltenVK as on macOS 14 and 15 (no MSL 4.0, Metal 4 family features, sampler reduction or sparse resources), to test the Metal 3 paths on a newer system. |
 
 ### Acceleration structure builds and ray dispatches
@@ -264,7 +265,20 @@ ray's flags ask otherwise: nothing could tell the difference, and Metal skips it
 
 Acceleration structures can be placed in sparse buffers: their storage is then a Metal buffer of their own.
 
-Metal's intersection tests miss a ray that passes exactly through the shared corner of several boxes or triangles.
+Recursion can go 31 levels deep, as in Direct3D 12. A pipeline's call stack is as deep as it asks for, so one that asks
+for less pays for less.
+
+Ray queries in mesh shaders, and in geometry shaders, which run as mesh shaders, get their threadgroups filled up to
+whole SIMD-groups with idle threads. Metal's ray queries lose hits there in SIMD-groups that aren't full.
+
+With Metal argument buffers, acceleration structures can be bound after the descriptor set is used in a recording
+(`descriptorBindingAccelerationStructureUpdateAfterBind`), up to a million of them.
+
+What Metal's ray tracing does differently:
+
+- A ray that passes exactly through the shared corner of several boxes can miss them.
+- A ray that passes exactly through the edge two triangles share hits both, so an any-hit shader runs for each.
+- Any-hit and intersection shaders can't use ray queries: pipelines whose shaders do aren't created.
 
 ### Linear images
 
@@ -362,8 +376,8 @@ shader runs, and its accumulator holds the outer product's two vectors.
   layouts and between FP32, FP16 and FP8.
 - **Training.** `OpCooperativeVectorOuterProductAccumulateNV`, `OpCooperativeVectorReduceSumAccumulateNV` and
   `OpCooperativeVectorMatrixAccumulateEXT` add into memory atomically, in FP16 or FP32.
-- **Stages.** Every stage but geometry: Metal's compiler fails on geometry shaders, which MoltenVK runs as mesh
-  shaders, that multiply matrices.
+- **Stages.** Every stage. Geometry shaders run as mesh shaders, whose compiler crashes if a buffer's first access is
+  through a pointer of another type, so there each matrix and vector is read once through its own type first.
 - **Limits.** `maxCooperativeVectorComponents` is 256: Metal's compiler fails on some shaders with 1024 8-bit
   components. A vector's component count can be a specialization constant, whose value is fixed when the pipeline is
   made; an EXT matrix type with specialization constant operands is not supported.
@@ -478,13 +492,30 @@ device's residency set, since a heap can name any of them.
   code, so a pipeline is built for each vertex input state it is drawn with, at the first draw that uses it. That draw
   waits for the build; later ones find it. Apps that know their vertex layouts should keep them in the pipeline.
 
+- **`VK_EXT_graphics_pipeline_library`.** Metal compiles whole pipelines, so a library holds its part of the state and
+  linking compiles the pipeline. `graphicsPipelineLibraryFastLinking` and
+  `graphicsPipelineLibraryIndependentInterpolationDecoration` are false. DXVK and VKD3D-Proton need the second, so they
+  go on making whole pipelines.
+- **`VK_KHR_pipeline_binary`.** A binary holds a pipeline's SPIR-V and the MSL it was converted to, so a pipeline made
+  from one skips the conversion. There is one per pipeline, and no internal cache to look keys up in.
+- **`VK_EXT_mutable_descriptor_type`.** Bindings of samplers, images, texel buffers and buffers in any mix, each
+  descriptor one 64-bit resource. It needs Metal 3 argument buffers and residency sets (macOS 15). VKD3D-Proton keeps a
+  binding per type, which is what games have been tested with; `VKD3D_MOLTENVK_MUTABLE_DESCRIPTORS=1` has it use mutable
+  bindings instead.
+- **`VK_EXT_blend_operation_advanced`.** Every operation, on every color attachment, coherently. Metal has none of them,
+  so the fragment shader reads the attachment and blends. It needs an Apple GPU.
+- **`VK_EXT_custom_resolve`.** A rendering with a custom resolve is two Metal render passes: one up to
+  `vkCmdBeginCustomResolveEXT`, and one that draws into the resolve attachments and reads the others.
+- **Subgroups in geometry shaders.** They run as mesh shaders, which have them.
+
 ### Video decoding
 
-`VK_KHR_video_queue`, `VK_KHR_video_decode_queue`, `VK_KHR_video_decode_h264` and `VK_KHR_video_decode_h265` decode
-H.264 and H.265 with VideoToolbox, on the first queue family:
+`VK_KHR_video_queue`, `VK_KHR_video_decode_queue`, `VK_KHR_video_decode_h264`, `VK_KHR_video_decode_h265` and
+`VK_KHR_video_decode_av1` decode H.264, H.265 and AV1 with VideoToolbox, on the first queue family:
 
 - **H.264.** 8-bit 4:2:0 progressive streams, in the Baseline, Main and High profiles, up to 4096x4096 and level 5.2.
 - **H.265.** 4:2:0 streams in the Main (8-bit) and Main 10 (8 or 10-bit) profiles, up to 8192x4320 and level 6.0.
+- **AV1.** 4:2:0 streams of the Main profile in 8 or 10 bits, film grain included, on GPUs that decode it (M3 and later).
 - 8-bit pictures are `VK_FORMAT_G8_B8R8_2PLANE_420_UNORM` images, 10-bit ones
   `VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16`. Metal's multi-planar images have one layer, so the decoded
   picture buffer must be separate images (`VK_VIDEO_CAPABILITY_SEPARATE_REFERENCE_IMAGES_BIT_KHR`).
@@ -492,8 +523,27 @@ H.264 and H.265 with VideoToolbox, on the first queue family:
   session keeps its own reference frames, so the DPB images aren't read; they're written like the output.
 - `VK_KHR_video_maintenance1` and `VK_KHR_video_maintenance2`: images and buffers made for any profile, and parameter
   sets given with each picture instead of in a session parameters object.
-- Sessions and their parameters need no device memory, and queries of decode result status aren't supported.
-- AV1, VP9 and encoding aren't supported.
+- Pictures are decoded whole. What a stream's cropping cuts off is there too, as Vulkan leaves cropping to the app.
+- Sessions and their parameters need no device memory. Queries say whether each picture was decoded.
+- VP9 isn't supported.
+
+### Video encoding
+
+`VK_KHR_video_encode_queue`, `VK_KHR_video_encode_h264` and `VK_KHR_video_encode_h265` encode with VideoToolbox's hardware
+encoder, on the first queue family. It needs macOS 13 and an Apple GPU.
+
+- **H.264.** 8-bit 4:2:0 in the Main and High profiles, up to 4096x2304.
+- **H.265.** 4:2:0 in the Main (8-bit) and Main 10 (10-bit) profiles, from 128x64 up to 8192x4320.
+- **Pictures.** I and P, of one slice. A P picture can refer to one picture. VideoToolbox can only predict from the
+  picture it encoded last, so a P picture that names another one is coded without prediction, as an I slice: it decodes
+  correctly and takes more bits. VideoToolbox has no B pictures in this mode.
+- **Rate control.** Constant QP from 1 to 51, constant and variable bitrate, and the default. One layer.
+- **Parameter sets.** The coding tools are VideoToolbox's choice, so the app's parameter sets are overridden to match them.
+  Apps have to write the ones `vkGetEncodedVideoSessionParametersKHR` returns, as Vulkan requires. H.265 key frames also
+  bring them along when they were overridden, for apps that write their own.
+- The reconstructed pictures stay in VideoToolbox, so DPB images aren't written.
+- Feedback queries give the offset, the size, and whether parameter sets were overridden, with a status.
+- AV1 can't be encoded: VideoToolbox has no AV1 encoder.
 
 
 ## CPU paths on Apple Silicon
