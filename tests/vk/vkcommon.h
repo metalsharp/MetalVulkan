@@ -19,6 +19,25 @@ struct vkctx {
     VkPhysicalDeviceMemoryProperties memory;
 };
 
+/* Whether the GPU has a device extension, for tests of what only some GPUs do. */
+__attribute__((unused)) static int vk_has_extension(const char *name)
+{
+    VkApplicationInfo app = { VK_STRUCTURE_TYPE_APPLICATION_INFO, NULL, "mvktest", 1, "mvktest", 1, VK_API_VERSION_1_3 };
+    VkInstanceCreateInfo ici = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, NULL, 0, &app, 0, NULL, 0, NULL };
+    VkInstance instance;
+    CHECK(vkCreateInstance(&ici, NULL, &instance));
+    VkPhysicalDevice physical;
+    uint32_t n = 1, count = 0, found = 0;
+    CHECK(vkEnumeratePhysicalDevices(instance, &n, &physical));
+    CHECK(vkEnumerateDeviceExtensionProperties(physical, NULL, &count, NULL));
+    VkExtensionProperties *props = malloc(count * sizeof(*props));
+    CHECK(vkEnumerateDeviceExtensionProperties(physical, NULL, &count, props));
+    for (uint32_t i = 0; i < count; i++) found |= !strcmp(props[i].extensionName, name);
+    free(props);
+    vkDestroyInstance(instance, NULL);
+    return found;
+}
+
 static void vkctx_init(struct vkctx *c, const void *features_chain, const char *const *extensions, uint32_t extension_count)
 {
     /* No loader: MoltenVK is the instance, so no portability enumeration. */
