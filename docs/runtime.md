@@ -471,6 +471,18 @@ device's residency set, since a heap can name any of them.
   `mach_vm_remap`, so the GPU and the placed mapping see the same memory. The alignment is the page size (16 KB on
   Apple Silicon). Whole memory and ranges can be placed, and unmapping with `VK_MEMORY_UNMAP_RESERVE_BIT_EXT` leaves
   the range reserved and inaccessible.
+- **`VK_KHR_external_memory_fd` and `VK_KHR_external_semaphore_fd`.** Memory and binary semaphores as file
+  descriptors, for other `VkDevice`s, other processes and MetalCL's OpenCL (macOS).
+  - Memory is a POSIX shared memory object that each side maps and wraps in a `MTLBuffer`, so nothing is copied.
+  - Images have their texels in rows in that memory, whatever their tiling. A 1D or 2D color image with one level and
+    one layer is a linear texture on the memory. Metal has no such textures for 3D images, arrays, mipmaps and depth:
+    those have a texture of their own, copied to and from the memory at the queue family ownership transfers to and
+    from `VK_QUEUE_FAMILY_EXTERNAL`.
+  - A semaphore is a page of shared memory that counts its signals and waits. Inside one process the GPU waits for a
+    `MTLSharedEvent`; between processes the signal goes through the CPU. Timeline semaphores and fences have no
+    descriptors.
+- **Devices that exist at the same time** have Metal queues of their own. They used to share them, and a wait that one
+  submitted held back the signal that another submitted after it.
 - **`VK_KHR_unified_image_layouts`.** Metal has no image layouts, so every layout works for every use, video decoding's
   included.
 - **`VK_KHR_copy_memory_indirect`.** Copies to memory and to images from commands in device memory, by compute

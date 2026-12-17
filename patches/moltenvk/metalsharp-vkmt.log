@@ -1,3 +1,4 @@
+134134ed Add VK_KHR_external_memory_fd and VK_KHR_external_semaphore_fd, and Metal queues of its own for each VkDevice
 0c6e745b Ray tracing: updates, copies and bindings that were refused
 7ec1f1ce Ray queries in mesh and geometry shaders find every hit, ray recursion up to 31 deep, and groups of library shaders
 cea67b7b Support subgroups in geometry shaders
