@@ -21755,7 +21755,7 @@ index 534a414f..cb202cc1 100644
  #pragma mark MVKDeviceObjectPool
  
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
-index 359f8a2b..59419927 100644
+index 359f8a2b..38220833 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
 @@ -18,9 +18,11 @@
@@ -24593,7 +24593,9 @@ index 359f8a2b..59419927 100644
 +}
 +
 +void MVKDevice::updateGPUAddressableBufferIndex(MVKBuffer* mvkBuff) {
-+	lock_guard<mutex> lock(_rezLock);
+ 	lock_guard<mutex> lock(_rezLock);
+-	for (auto& buff : _gpuAddressableBuffers) {
+-		resources.add(buff->getMTLBuffer(), stage, true);
 +	updateGPUAddressableBufferIndexLocked(mvkBuff);
 +}
 +
@@ -25212,9 +25214,7 @@ index 359f8a2b..59419927 100644
 +}
 +
 +MVKBuffer* MVKDevice::getBufferAtAddress(VkDeviceAddress address, VkDeviceSize& offset, VkDeviceSize requiredSize) {
- 	lock_guard<mutex> lock(_rezLock);
--	for (auto& buff : _gpuAddressableBuffers) {
--		resources.add(buff->getMTLBuffer(), stage, true);
++	lock_guard<mutex> lock(_rezLock);
 +	for (;;) {
 +		if (_gpuAddressableBufferIndexDirty) {
 +			_gpuAddressableBufferIndex.clear();
@@ -26497,7 +26497,47 @@ index 359f8a2b..59419927 100644
  }
  
  void MVKDevice::initPhysicalDevice(MVKPhysicalDevice* physicalDevice, const VkDeviceCreateInfo* pCreateInfo) {
-@@ -5548,7 +9170,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5342,23 +8964,31 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+ 
+ 	_physicalDevice->getFeatures(&pdFeats2);
+ 
++	// MetalSharp: a program that asks for pipeline statistics queries, which Apple GPUs don't have, still gets its device,
++	// without them: Quake II RTX asks for them and never makes one. Making such a query pool still fails.
++	VkPhysicalDeviceFeatures availableCoreFeatures = pdFeats2.features;
++	const bool noPipelineStatistics = !availableCoreFeatures.pipelineStatisticsQuery;
++	availableCoreFeatures.pipelineStatisticsQuery = VK_TRUE;
++	auto enableCoreFeatures = [&](const auto* pRequestedStruct, const VkPhysicalDeviceFeatures& requested) {
++		enableFeatures(pRequestedStruct, &_enabledFeatures.robustBufferAccess, &requested.robustBufferAccess,
++					   &availableCoreFeatures.robustBufferAccess, 55);
++		if (noPipelineStatistics && requested.pipelineStatisticsQuery) {
++			_enabledFeatures.pipelineStatisticsQuery = VK_FALSE;
++			reportWarning(VK_ERROR_FEATURE_NOT_PRESENT, "vkCreateDevice(): Pipeline statistics queries were asked for. This device has none, and the device is made without them.");
++		}
++	};
++
+ 	//Enable device features based on requested and available features,
+ 	// including extended features that are requested in the pNext chain.
+ 	if (pCreateInfo->pEnabledFeatures) {
+-		enableFeatures(pCreateInfo->pEnabledFeatures,
+-					   &_enabledFeatures.robustBufferAccess,
+-					   &pCreateInfo->pEnabledFeatures->robustBufferAccess,
+-					   &pdFeats2.features.robustBufferAccess, 55);
++		enableCoreFeatures(pCreateInfo->pEnabledFeatures, *pCreateInfo->pEnabledFeatures);
+ 	}
+ 
+ 	for (const auto* next = (VkBaseInStructure*)pCreateInfo->pNext; next; next = next->pNext) {
+ 		switch ((uint32_t)next->sType) {
+ 			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2: {
+ 				auto* requestedFeatures = (VkPhysicalDeviceFeatures2*)next;
+-				enableFeatures(requestedFeatures,
+-							   &_enabledFeatures.robustBufferAccess,
+-							   &requestedFeatures->features.robustBufferAccess,
+-							   &pdFeats2.features.robustBufferAccess, 55);
++				enableCoreFeatures(requestedFeatures, requestedFeatures->features);
+ 				break;
+ 			}
+ 
+@@ -5548,7 +9178,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		auto& queues = _queuesByQueueFamilyIndex[qfIdx];
  		uint32_t qCnt = min(pQFInfo->queueCount, qfProps.queueCount);
  		for (uint32_t qIdx = 0; qIdx < qCnt; qIdx++) {
@@ -26508,7 +26548,7 @@ index 359f8a2b..59419927 100644
  		}
  	}
  }
-@@ -5575,7 +9199,99 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5575,7 +9207,99 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	}
  }
  
@@ -26608,7 +26648,7 @@ index 359f8a2b..59419927 100644
  	if (_isPerformanceTracking) {
  		auto perfLogStyle = getMVKConfig().activityPerformanceLoggingStyle;
  		if (perfLogStyle == MVK_CONFIG_ACTIVITY_PERFORMANCE_LOGGING_STYLE_DEVICE_LIFETIME) {
-@@ -5591,16 +9307,40 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5591,16 +9315,40 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	for (auto& queues : _queuesByQueueFamilyIndex) {
  		mvkDestroyContainerContents(queues);
  	}

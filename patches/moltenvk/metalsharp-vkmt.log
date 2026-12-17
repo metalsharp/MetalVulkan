@@ -1,3 +1,4 @@
+1ec02198 A device for programs that ask for pipeline statistics queries
 3cc50316 MetalFX: no spots from rare bright samples in sparse color
 96d6915c Events that build on each other, and shader variables that start at zero
 bd06ad95 Ray tracing pipelines: 64-bit atomics in every stage
