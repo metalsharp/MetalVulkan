@@ -399,6 +399,14 @@ motion blur.
 Every ray tracing stage can use 64-bit atomics on buffers, as the radiance cache (SHaRC) in RTX Remix does. They go
 through the lock table the other stages use, whose address is in each dispatch's record (`tests/vk/rtatomic64.c`).
 
+### Variables read before they are written
+
+In SPIR-V such a variable has some value. In MSL reading it is undefined behavior, and Metal's compiler then takes the
+code that leads there as never run. NVIDIA's texture decompressor (RTX IO, in RTX Remix games) has one lane take a turn
+and broadcast it from a variable the other lanes leave unset: every lane ran that one lane's code, and the decompressor
+never ended. Shader variables therefore start at zero, except arrays of more than 16 elements
+(`tests/vk/undefbroadcast.c`).
+
 ### Descriptor heaps
 
 `VK_EXT_descriptor_heap` replaces descriptor sets with two heaps in buffers, one for resources and one for

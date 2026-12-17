@@ -41916,7 +41916,7 @@ index 4c908669..7b18352c 100644
  }
  
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKSync.h b/MoltenVK/MoltenVK/GPUObjects/MVKSync.h
-index e357299e..d72c3f06 100644
+index e357299e..72acbc54 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKSync.h
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKSync.h
 @@ -19,9 +19,11 @@
@@ -42131,8 +42131,20 @@ index e357299e..d72c3f06 100644
  };
  
  
+@@ -509,7 +597,11 @@ public:
+ 	~MVKEventNative() override;
+ 
+ protected:
++	uint64_t getLatestValue();
++
+ 	id<MTLSharedEvent> _mtlEvent;
++	std::mutex _lock;
++	uint64_t _encodedValue;
+ };
+ 
+ 
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKSync.mm b/MoltenVK/MoltenVK/GPUObjects/MVKSync.mm
-index b15e6b8a..52e76a40 100644
+index b15e6b8a..bd1c7f17 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKSync.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKSync.mm
 @@ -81,6 +81,76 @@
@@ -42459,7 +42471,55 @@ index b15e6b8a..52e76a40 100644
  }
  
  
-@@ -379,12 +585,18 @@ VkResult mvkWaitForFences(MVKDevice* device,
+@@ -321,21 +527,32 @@
+ // Odd == set / Even == reset.
+ bool MVKEventNative::isSet() { return _mtlEvent.signaledValue & 1; }
+ 
++// The value that the event has once every operation encoded so far has run. Operations are encoded ahead of the GPU,
++// so they must build on each other, and not on the value that the GPU has got to. The event may also be exported.
++uint64_t MVKEventNative::getLatestValue() { return std::max(_encodedValue, (uint64_t)_mtlEvent.signaledValue); }
++
+ void MVKEventNative::signal(bool status) {
+-	if (isSet() != status) {
+-		_mtlEvent.signaledValue += 1;
+-	}
++	lock_guard<mutex> lock(_lock);
++	uint64_t value = getLatestValue();
++	if ((value & 1) != status) { value++; }
++	_encodedValue = value;
++	if (_mtlEvent.signaledValue < value) { _mtlEvent.signaledValue = value; }
+ }
+ 
+ void MVKEventNative::encodeSignal(id<MTLCommandBuffer> mtlCmdBuff, bool status) {
+-	if (isSet() != status) {
+-		[mtlCmdBuff encodeSignalEvent: _mtlEvent value: _mtlEvent.signaledValue + 1];
++	lock_guard<mutex> lock(_lock);
++	uint64_t value = getLatestValue();
++	if ((value & 1) != status) {
++		_encodedValue = value + 1;
++		[mtlCmdBuff encodeSignalEvent: _mtlEvent value: _encodedValue];
+ 	}
+ }
+ 
+ void MVKEventNative::encodeWait(id<MTLCommandBuffer> mtlCmdBuff) {
+-	if ( !isSet() ) {
+-		[mtlCmdBuff encodeWaitForEvent: _mtlEvent value: _mtlEvent.signaledValue + 1];
++	lock_guard<mutex> lock(_lock);
++	uint64_t value = getLatestValue() | 1;		// An event that is not set waits for whatever sets it next.
++	if (_mtlEvent.signaledValue < value) {
++		[mtlCmdBuff encodeWaitForEvent: _mtlEvent value: value];
+ 	}
+ }
+ 
+@@ -349,6 +566,7 @@
+ 	_mtlEvent = (pImportInfo
+ 				 ? [pImportInfo->mtlSharedEvent retain]
+ 				 : [getMTLDevice() newSharedEvent]);	//retained
++	_encodedValue = _mtlEvent.signaledValue;
+ }
+ 
+ MVKEventNative::~MVKEventNative() {
+@@ -379,12 +597,18 @@ VkResult mvkWaitForFences(MVKDevice* device,
  
  	VkResult rslt = VK_SUCCESS;
  	MVKFenceSitter fenceSitter(waitAll);
@@ -42480,7 +42540,7 @@ index b15e6b8a..52e76a40 100644
  	if (device->getConfigurationResult() != VK_SUCCESS) {
  		rslt = device->getConfigurationResult();
  	} else if ( !finished ) {
-@@ -395,6 +607,14 @@ VkResult mvkWaitForFences(MVKDevice* device,
+@@ -395,6 +619,14 @@ VkResult mvkWaitForFences(MVKDevice* device,
  		((MVKFence*)pFences[i])->removeSitter(&fenceSitter);
  	}
  
@@ -42495,7 +42555,7 @@ index b15e6b8a..52e76a40 100644
  	return rslt;
  }
  
-@@ -410,6 +630,38 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
+@@ -410,6 +642,38 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
  	VkResult rslt = VK_SUCCESS;
  	bool waitAny = mvkIsAnyFlagEnabled(pWaitInfo->flags, VK_SEMAPHORE_WAIT_ANY_BIT);
  	bool alreadySignaled = false;
@@ -42534,7 +42594,7 @@ index b15e6b8a..52e76a40 100644
  	MVKFenceSitter fenceSitter(!waitAny);
  
  	for (uint32_t i = 0; i < pWaitInfo->semaphoreCount; i++) {
-@@ -431,6 +683,15 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
+@@ -431,6 +695,15 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
  		((MVKTimelineSemaphore*)pWaitInfo->pSemaphores[i])->unregisterWait(&fenceSitter);
  	}
  
@@ -42550,7 +42610,7 @@ index b15e6b8a..52e76a40 100644
  	return rslt;
  }
  
-@@ -447,6 +708,8 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
+@@ -447,6 +720,8 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
  	MVKAssert( _startTime == 0, "%s compile occurred already in this instance. Instances of %s should only be used for a single compile activity.", _compilerType.c_str(), getClassName().c_str());
  
  	_startTime = getPerformanceTimestamp();
@@ -42559,7 +42619,7 @@ index b15e6b8a..52e76a40 100644
  
  	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ @autoreleasepool { block(); } });
  
-@@ -462,6 +725,13 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
+@@ -462,6 +737,13 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
  	}
  
  	if (_compileError) { handleError(); }
@@ -42573,7 +42633,7 @@ index b15e6b8a..52e76a40 100644
  
  	addPerformanceInterval(*_pPerformanceTracker, _startTime);
  }
-@@ -553,4 +823,3 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
+@@ -553,4 +835,3 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
  	_operationResult = opResult;
  	_maxConcurrency = maxConCurr;
  }
@@ -57861,7 +57921,7 @@ index 6e58d48c..e57a8573 100644
  }
  #endif
 diff --git a/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp b/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
-index 7a6272ca..4c4abbdc 100644
+index 7a6272ca..8c026659 100644
 --- a/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
 +++ b/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
 @@ -17,10 +17,12 @@
@@ -58878,7 +58938,7 @@ index 7a6272ca..4c4abbdc 100644
  		}
  
  		// Set up tessellation parameters if needed.
-@@ -302,9 +1193,50 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -302,13 +1193,58 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  			}
  		}
  
@@ -58929,7 +58989,15 @@ index 7a6272ca..4c4abbdc 100644
  
  		auto scOpts = pMSLCompiler->get_common_options();
  		scOpts.vertex.flip_vert_y = shaderConfig.options.shouldFlipVertexY;
-@@ -325,12 +1257,32 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+ 		scOpts.vertex.fixup_clipspace = shaderConfig.options.shouldFixupClipSpace;
++		// A variable that is read before it is written has some value in SPIR-V, but is undefined behavior in MSL. The
++		// Metal compiler then takes the code that leads there as never run: a value that one lane sets and broadcasts
++		// made it run that lane's code on all of them.
++		scOpts.force_zero_initialized_variables = true;
+ 		pMSLCompiler->set_common_options(scOpts);
+ 
+ 		// Add shader inputs and outputs
+@@ -325,12 +1261,32 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  			auto& rbb = rb.resourceBinding;
  			if (rbb.stage == shaderConfig.options.entryPointStage) {
  				pMSLCompiler->add_msl_resource_binding(rbb);
@@ -58962,7 +59030,7 @@ index 7a6272ca..4c4abbdc 100644
  		// Add any descriptor sets that are not using Metal argument buffers.
  		// This only has an effect if SPIRVToMSLConversionConfiguration::options::mslOptions::argument_buffers is enabled.
  		for (uint32_t dsIdx : shaderConfig.discreteDescriptorSets) {
-@@ -346,7 +1298,14 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -346,7 +1302,14 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  				}
  			}
  		}
@@ -58977,7 +59045,7 @@ index 7a6272ca..4c4abbdc 100644
  
          if (shouldLogMSL) { logSource(conversionResult.resultLog, conversionResult.msl, "MSL", "Converted"); }
  
-@@ -371,13 +1330,25 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -371,13 +1334,25 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  	conversionResult.resultInfo.needsOutputBuffer = pMSLCompiler && pMSLCompiler->needs_output_buffer();
  	conversionResult.resultInfo.needsPatchOutputBuffer = pMSLCompiler && pMSLCompiler->needs_patch_output_buffer();
  	conversionResult.resultInfo.needsBufferSizeBuffer = pMSLCompiler && pMSLCompiler->needs_buffer_size_buffer();
@@ -59003,7 +59071,7 @@ index 7a6272ca..4c4abbdc 100644
  
  	// When using Metal argument buffers, if the shader is provided with dynamic buffer offsets,
  	// then it needs a buffer to hold these dynamic offsets.
-@@ -390,29 +1361,31 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -390,29 +1365,31 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  		}
  	}
  
@@ -59058,7 +59126,7 @@ index 7a6272ca..4c4abbdc 100644
  
      // To check GLSL conversion
      if (shouldLogGLSL) {
-@@ -513,7 +1486,9 @@ void SPIRVToMSLConverter::logSource(string& log, string& src, const char* srcLan
+@@ -513,7 +1490,9 @@ void SPIRVToMSLConverter::logSource(string& log, string& src, const char* srcLan
  // Although LocalSizeId is the modern mechanism, the Builtin takes precedence if it is present.
  static void getWorkgroupSize(Compiler* pCompiler, SPIREntryPoint& spvEP, uint32_t& x, uint32_t& y, uint32_t& z) {
  	auto& wgSz = spvEP.workgroup_size;
@@ -59069,7 +59137,7 @@ index 7a6272ca..4c4abbdc 100644
  		x = wgSz.id_x ? pCompiler->get_constant(wgSz.id_x).scalar() : 0;
  		y = wgSz.id_y ? pCompiler->get_constant(wgSz.id_y).scalar() : 0;
  		z = wgSz.id_z ? pCompiler->get_constant(wgSz.id_z).scalar() : 0;
-@@ -541,7 +1516,7 @@ void SPIRVToMSLConverter::populateEntryPoint(CompilerMSL* pMSLCompiler,
+@@ -541,7 +1520,7 @@ void SPIRVToMSLConverter::populateEntryPoint(CompilerMSL* pMSLCompiler,
  
  	SPIREntryPoint spvEP;
  	if (options.hasEntryPoint()) {
@@ -59078,7 +59146,7 @@ index 7a6272ca..4c4abbdc 100644
  	} else {
  		const auto& entryPoints = pMSLCompiler->get_entry_points_and_stages();
  		if ( !entryPoints.empty() ) {
-@@ -558,6 +1533,11 @@ void SPIRVToMSLConverter::populateEntryPoint(CompilerMSL* pMSLCompiler,
+@@ -558,6 +1537,11 @@ void SPIRVToMSLConverter::populateEntryPoint(CompilerMSL* pMSLCompiler,
  
  	SpecializationConstant widthSC, heightSC, depthSC;
  	pMSLCompiler->get_work_group_size_specialization_constants(widthSC, heightSC, depthSC);
@@ -59090,7 +59158,7 @@ index 7a6272ca..4c4abbdc 100644
  
  	auto& wgSize = entryPoint.workgroupSize;
  	populateWorkgroupDimension(wgSize.width,  x, widthSC);
-@@ -574,6 +1554,12 @@ bool SPIRVToMSLConverter::usesPhysicalStorageBufferAddressesCapability(Compiler*
+@@ -574,6 +1558,12 @@ bool SPIRVToMSLConverter::usesPhysicalStorageBufferAddressesCapability(Compiler*
  			}
  		}
  	}
