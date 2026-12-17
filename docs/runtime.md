@@ -394,6 +394,11 @@ into one runs the any-hit and intersection shaders. Executing it runs the closes
 also be recorded from a ray query or made as a miss. Motion blur variants are not supported, since MoltenVK has no
 motion blur.
 
+### 64-bit atomics in ray tracing shaders
+
+Every ray tracing stage can use 64-bit atomics on buffers, as the radiance cache (SHaRC) in RTX Remix does. They go
+through the lock table the other stages use, whose address is in each dispatch's record (`tests/vk/rtatomic64.c`).
+
 ### Descriptor heaps
 
 `VK_EXT_descriptor_heap` replaces descriptor sets with two heaps in buffers, one for resources and one for

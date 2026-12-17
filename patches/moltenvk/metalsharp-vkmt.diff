@@ -3282,10 +3282,10 @@ index bc1474c5..8e815e18 100644
 +	VkDeviceSize _mtlIndirectBufferOffset = 0;
 +};
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCmdDispatch.mm b/MoltenVK/MoltenVK/Commands/MVKCmdDispatch.mm
-index 2a7eff45..e8b39d06 100644
+index 2a7eff45..3d9310d2 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCmdDispatch.mm
 +++ b/MoltenVK/MoltenVK/Commands/MVKCmdDispatch.mm
-@@ -75,3 +75,291 @@
+@@ -75,3 +75,297 @@
  																			   threadsPerThreadgroup: cmdEncoder->getComputePipeline()->getThreadgroupSize()];
  }
  
@@ -3457,6 +3457,7 @@ index 2a7eff45..e8b39d06 100644
 +		uint32_t usesIFB;
 +		uint64_t resourceHeapAddress;
 +		uint64_t samplerHeapAddress;
++		uint64_t atomic64LocksAddress;
 +	} dispatch = {
 +		_missShaderBindingTable.deviceAddress,
 +		_missShaderBindingTable.stride,
@@ -3480,7 +3481,7 @@ index 2a7eff45..e8b39d06 100644
 +	static_assert(offsetof(Dispatch, pipelineFlags) == offsetof(Dispatch, descriptorSetAddressesAddress) +
 +										 sizeof(dispatch.descriptorSetAddressesAddress));
 +	static_assert(offsetof(Dispatch, resourceHeapAddress) == offsetof(Dispatch, pipelineFlags) + 2 * sizeof(uint32_t));
-+	static_assert(sizeof(Dispatch) == offsetof(Dispatch, resourceHeapAddress) + 2 * sizeof(uint64_t));
++	static_assert(sizeof(Dispatch) == offsetof(Dispatch, resourceHeapAddress) + 3 * sizeof(uint64_t));
 +	const auto& vkRayTracing = cmdEncoder->getVkRayTracing();
 +	struct Upload {
 +		const void* data;
@@ -3514,6 +3515,11 @@ index 2a7eff45..e8b39d06 100644
 +		dispatch.accelerationStructureAddressTableAddress = addressTable->_mtlBuffer.gpuAddress + addressTable->_offset;
 +		[mtlEncoder useResource:addressTable->_mtlBuffer usage:MTLResourceUsageRead];
 +		resources.bindAndResetCompute(mtlEncoder);
++	}
++	if (pipeline->needsAtomic64Locks()) {
++		id<MTLBuffer> locks = cmdEncoder->getDevice()->getAtomic64LockMTLBuffer();
++		dispatch.atomic64LocksAddress = locks.gpuAddress;
++		[mtlEncoder useResource:locks usage:MTLResourceUsageRead | MTLResourceUsageWrite];
 +	}
 +	// VK_EXT_descriptor_heap: the bound heaps (their push data is the push constants).
 +	if (pipeline->getLayout()->isDescriptorHeapLayout()) {
@@ -28739,7 +28745,7 @@ index ef69994a..b5394304 100644
  }
 -
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h
-index e385e9bd..28fcd12a 100644
+index e385e9bd..84d9418a 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h
 @@ -28,8 +28,11 @@
@@ -29008,7 +29014,7 @@ index e385e9bd..28fcd12a 100644
 +	std::mutex _executablesLock;
 +	MVKSmallVector<Executable, 2> _executables;
 +};
-+
+ 
 +
 +#pragma mark -
 +#pragma mark MVKDynamicVertexInput
@@ -29059,7 +29065,7 @@ index e385e9bd..28fcd12a 100644
 +
 +	/** Returns the create info the copy holds. It's valid as long as the copy. */
 +	static const VkGraphicsPipelineCreateInfo* getCreateInfo(const MVKGraphicsPipelineCreateInfoCopy& copy);
- 
++
 +	MVKGraphicsPipelineLibrary(MVKDevice* device, MVKPipelineCache* pipelineCache,
 +							   const std::shared_ptr<MVKGraphicsPipelineCreateInfoCopy>& createInfo);
 +
@@ -29233,17 +29239,17 @@ index e385e9bd..28fcd12a 100644
 +	 * or a variant of it for the render pass's attachment formats, as getPipelineStateForAttachments() does.
 +	 */
 +	id<MTLRenderPipelineState> getMultiviewPipelineStateForAttachments(uint32_t mv, const MVKRenderPassAttachmentFormats& formats);
-+
-+	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated or transform feedback draw with no indices. */
-+	id<MTLComputePipelineState> getVertexStageState() { return _mtlVertexStageState; }
  
 -	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated draw with 16-bit indices. */
 -	id<MTLComputePipelineState> getTessVertexStageIndex16State() { return _mtlTessVertexStageIndex16State; }
-+	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated or transform feedback draw with 16-bit indices. */
-+	id<MTLComputePipelineState> getVertexStageIndex16State() { return _mtlVertexStageIndex16State; }
++	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated or transform feedback draw with no indices. */
++	id<MTLComputePipelineState> getVertexStageState() { return _mtlVertexStageState; }
  
 -	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated draw with 32-bit indices. */
 -	id<MTLComputePipelineState> getTessVertexStageIndex32State() { return _mtlTessVertexStageIndex32State; }
++	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated or transform feedback draw with 16-bit indices. */
++	id<MTLComputePipelineState> getVertexStageIndex16State() { return _mtlVertexStageIndex16State; }
++
 +	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated or transform feedback draw with 32-bit indices. */
 +	id<MTLComputePipelineState> getVertexStageIndex32State() { return _mtlVertexStageIndex32State; }
 +
@@ -29607,7 +29613,7 @@ index e385e9bd..28fcd12a 100644
  
  	/** Returns a list of implicit buffers used by the given stage. */
  	const MVKImplicitBufferBindings& getImplicitBuffers(MVKShaderStage stage = kMVKShaderStageCompute) const { return getStageResources(stage).implicitBuffers; }
-@@ -441,6 +1014,29 @@ public:
+@@ -441,6 +1014,34 @@ public:
  	/** Returns the threadgroup size */
  	const MTLSize& getThreadgroupSize() const { return _mtlThreadgroupSize; }
  
@@ -29632,12 +29638,17 @@ index e385e9bd..28fcd12a 100644
 +	bool needsAccelerationStructureAddressTable() const {
 +		return _stageResources.implicitBuffers.needed.has(MVKImplicitBuffer::AccelerationStructureAddressTable);
 +	}
++
++	/** Whether a shader uses the lock table of 64-bit atomics. */
++	bool needsAtomic64Locks() const {
++		return _stageResources.implicitBuffers.needed.has(MVKImplicitBuffer::Atomic64Locks);
++	}
 +	bool usesAccelerationStructures() const { return _stageResources.usesAccelerationStructures(); }
 +
  	/** Constructs an instance for the device and parent (which may be NULL). */
  	MVKComputePipeline(MVKDevice* device,
  					   MVKPipelineCache* pipelineCache,
-@@ -450,17 +1046,131 @@ public:
+@@ -450,17 +1051,131 @@ public:
  	~MVKComputePipeline() override;
  
  protected:
@@ -29775,7 +29786,7 @@ index e385e9bd..28fcd12a 100644
  };
  
  
-@@ -483,8 +1193,14 @@ public:
+@@ -483,8 +1198,14 @@ public:
  	 * memory location, and returns the number of bytes serialized in pDataSize. If pData is null,
  	 * returns the number of bytes required to serialize the contents of this pipeline cache.
  	 */
@@ -29790,7 +29801,7 @@ index e385e9bd..28fcd12a 100644
  	/**
  	 * Return a shader library for the shader conversion configuration, from the
  	 * pipeline's pipeline cache, or compiled from source in the shader module.
-@@ -498,6 +1214,9 @@ public:
+@@ -498,6 +1219,9 @@ public:
  	/** Merges the contents of the specified number of pipeline caches into this cache. */
  	VkResult mergePipelineCaches(uint32_t srcCacheCount, const VkPipelineCache* pSrcCaches);
  
@@ -29800,7 +29811,7 @@ index e385e9bd..28fcd12a 100644
  #pragma mark Construction
  
  	/** Constructs an instance for the specified device. */
-@@ -509,7 +1228,13 @@ protected:
+@@ -509,7 +1233,13 @@ protected:
  	void propagateDebugName() override {}
  	MVKShaderLibraryCache* getShaderLibraryCache(MVKShaderModuleKey smKey);
  	void readData(const VkPipelineCacheCreateInfo* pCreateInfo);
@@ -29815,7 +29826,7 @@ index e385e9bd..28fcd12a 100644
  	MVKShaderLibrary* getShaderLibraryImpl(mvk::SPIRVToMSLConversionConfiguration* pContext,
  										   MVKShaderModule* shaderModule,
  										   MVKPipeline* pipeline,
-@@ -547,6 +1272,9 @@ public:
+@@ -547,6 +1277,9 @@ public:
  	 */
  	id<MTLRenderPipelineState> newMTLRenderPipelineState(MTLRenderPipelineDescriptor* mtlRPLDesc);
  
@@ -29825,7 +29836,7 @@ index e385e9bd..28fcd12a 100644
  
  #pragma mark Construction
  
-@@ -584,6 +1312,15 @@ public:
+@@ -584,6 +1317,15 @@ public:
  	 */
  	id<MTLComputePipelineState> newMTLComputePipelineState(MTLComputePipelineDescriptor* plDesc);
  
@@ -29841,7 +29852,7 @@ index e385e9bd..28fcd12a 100644
  
  #pragma mark Construction
  
-@@ -595,9 +1332,12 @@ public:
+@@ -595,9 +1337,12 @@ public:
  	~MVKComputePipelineCompiler() override;
  
  protected:
@@ -57850,7 +57861,7 @@ index 6e58d48c..e57a8573 100644
  }
  #endif
 diff --git a/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp b/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
-index 7a6272ca..d3f94bb0 100644
+index 7a6272ca..4c4abbdc 100644
 --- a/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
 +++ b/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
 @@ -17,10 +17,12 @@
@@ -57866,7 +57877,7 @@ index 7a6272ca..d3f94bb0 100644
  #include <fstream>
  
  using namespace mvk;
-@@ -28,6 +30,821 @@ using namespace std;
+@@ -28,6 +30,828 @@ using namespace std;
  using namespace spv;
  using namespace SPIRV_CROSS_NAMESPACE;
  
@@ -57991,6 +58002,7 @@ index 7a6272ca..d3f94bb0 100644
 +	uint usesIFB;
 +	ulong resourceHeapAddress;
 +	ulong samplerHeapAddress;
++	ulong atomic64LocksAddress;
 +};
 +
 +struct spvRayTracingState;
@@ -58135,6 +58147,12 @@ index 7a6272ca..d3f94bb0 100644
 +	ulong address = I == 0 ? state.dispatch->swizzleAddress : I == 1 ? state.dispatch->bufferSizeAddress :
 +		I == 2 ? state.dispatch->dynamicOffsetsAddress : state.dispatch->accelerationStructureAddressTableAddress;
 +	return reinterpret_cast<const device uint*>(address);
++}
++
++// The locks of 64-bit atomics (SPIRV-Cross's spvAtomic64()).
++template<typename S>
++static inline __attribute__((always_inline)) device uint* spvAtomic64LockTable(thread S& state) {
++	return reinterpret_cast<device uint*>(state.dispatch->atomic64LocksAddress);
 +}
 +
 +template<typename T>
@@ -58688,7 +58706,7 @@ index 7a6272ca..d3f94bb0 100644
  
  #pragma mark -
  #pragma mark SPIRVToMSLConversionConfiguration
-@@ -48,8 +865,15 @@ bool containsMatching(const vector<T>& vec, const T& val) {
+@@ -48,8 +872,15 @@ bool containsMatching(const vector<T>& vec, const T& val) {
  
  MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionOptions::matches(const SPIRVToMSLConversionOptions& other) const {
  	if (memcmp(&mslOptions, &other.mslOptions, sizeof(mslOptions)) != 0) { return false; }
@@ -58704,7 +58722,7 @@ index 7a6272ca..d3f94bb0 100644
  	if (tessPatchKind != other.tessPatchKind) { return false; }
  	if (numTessControlPoints != other.numTessControlPoints) { return false; }
  	if (shouldFlipVertexY != other.shouldFlipVertexY) { return false; }
-@@ -91,6 +915,25 @@ MVK_PUBLIC_SYMBOL SPIRVToMSLConversionOptions::SPIRVToMSLConversionOptions() {
+@@ -91,6 +922,25 @@ MVK_PUBLIC_SYMBOL SPIRVToMSLConversionOptions::SPIRVToMSLConversionOptions() {
  	mslOptions.pad_fragment_output_components = true;
  }
  
@@ -58730,7 +58748,7 @@ index 7a6272ca..d3f94bb0 100644
  MVK_PUBLIC_SYMBOL bool mvk::MSLShaderInterfaceVariable::matches(const mvk::MSLShaderInterfaceVariable& other) const {
  	if (memcmp(&shaderVar, &other.shaderVar, sizeof(shaderVar)) != 0) { return false; }
  	if (binding != other.binding) { return false; }
-@@ -123,6 +966,22 @@ MVK_PUBLIC_SYMBOL mvk::MSLResourceBinding::MSLResourceBinding() {
+@@ -123,6 +973,22 @@ MVK_PUBLIC_SYMBOL mvk::MSLResourceBinding::MSLResourceBinding() {
  	constExprSampler = SPIRV_CROSS_NAMESPACE::MSLConstexprSampler();
  }
  
@@ -58753,7 +58771,7 @@ index 7a6272ca..d3f94bb0 100644
  MVK_PUBLIC_SYMBOL bool mvk::DescriptorBinding::matches(const mvk::DescriptorBinding& other) const {
  	if (stage != other.stage) { return false; }
  	if (descriptorSet != other.descriptorSet) { return false; }
-@@ -190,7 +1049,12 @@ MVK_PUBLIC_SYMBOL void SPIRVToMSLConversionConfiguration::markAllInterfaceVarsAn
+@@ -190,7 +1056,12 @@ MVK_PUBLIC_SYMBOL void SPIRVToMSLConversionConfiguration::markAllInterfaceVarsAn
  // and shaderInputs and shaderOutputs are populated before each stage, so neither needs to be filtered by stage here.
  MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToMSLConversionConfiguration& other) const {
  
@@ -58767,7 +58785,7 @@ index 7a6272ca..d3f94bb0 100644
  
  	for (const auto& si : shaderInputs) {
  		if (si.outIsUsedByShader && !containsMatching(other.shaderInputs, si)) { return false; }
-@@ -210,6 +1074,10 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToM
+@@ -210,6 +1081,10 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToM
  		if (db.stage == options.entryPointStage &&
  			!containsMatching(other.dynamicBufferDescriptors, db)) { return false; }
  	}
@@ -58778,7 +58796,7 @@ index 7a6272ca..d3f94bb0 100644
  
  	for (const auto& db : other.dynamicBufferDescriptors) {
  		if (db.stage == options.entryPointStage &&
-@@ -219,6 +1087,9 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToM
+@@ -219,6 +1094,9 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToM
  	for (uint32_t dsIdx : discreteDescriptorSets) {
  		if ( !contains(other.discreteDescriptorSets, dsIdx)) { return false; }
  	}
@@ -58788,7 +58806,7 @@ index 7a6272ca..d3f94bb0 100644
  
  	for (uint32_t dsIdx : other.discreteDescriptorSets) {
  		if ( !contains(discreteDescriptorSets, dsIdx)) { return false; }
-@@ -228,30 +1099,38 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToM
+@@ -228,30 +1106,38 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToM
  }
  
  
@@ -58846,7 +58864,7 @@ index 7a6272ca..d3f94bb0 100644
  }
  
  
-@@ -288,7 +1167,12 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -288,7 +1174,12 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  		pMSLCompiler = new CompilerMSL(_spirv);
  
  		if (shaderConfig.options.hasEntryPoint()) {
@@ -58860,7 +58878,7 @@ index 7a6272ca..d3f94bb0 100644
  		}
  
  		// Set up tessellation parameters if needed.
-@@ -302,9 +1186,50 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -302,9 +1193,50 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  			}
  		}
  
@@ -58911,7 +58929,7 @@ index 7a6272ca..d3f94bb0 100644
  
  		auto scOpts = pMSLCompiler->get_common_options();
  		scOpts.vertex.flip_vert_y = shaderConfig.options.shouldFlipVertexY;
-@@ -325,12 +1250,32 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -325,12 +1257,32 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  			auto& rbb = rb.resourceBinding;
  			if (rbb.stage == shaderConfig.options.entryPointStage) {
  				pMSLCompiler->add_msl_resource_binding(rbb);
@@ -58944,7 +58962,7 @@ index 7a6272ca..d3f94bb0 100644
  		// Add any descriptor sets that are not using Metal argument buffers.
  		// This only has an effect if SPIRVToMSLConversionConfiguration::options::mslOptions::argument_buffers is enabled.
  		for (uint32_t dsIdx : shaderConfig.discreteDescriptorSets) {
-@@ -346,7 +1291,14 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -346,7 +1298,14 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  				}
  			}
  		}
@@ -58959,7 +58977,7 @@ index 7a6272ca..d3f94bb0 100644
  
          if (shouldLogMSL) { logSource(conversionResult.resultLog, conversionResult.msl, "MSL", "Converted"); }
  
-@@ -371,13 +1323,25 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -371,13 +1330,25 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  	conversionResult.resultInfo.needsOutputBuffer = pMSLCompiler && pMSLCompiler->needs_output_buffer();
  	conversionResult.resultInfo.needsPatchOutputBuffer = pMSLCompiler && pMSLCompiler->needs_patch_output_buffer();
  	conversionResult.resultInfo.needsBufferSizeBuffer = pMSLCompiler && pMSLCompiler->needs_buffer_size_buffer();
@@ -58985,7 +59003,7 @@ index 7a6272ca..d3f94bb0 100644
  
  	// When using Metal argument buffers, if the shader is provided with dynamic buffer offsets,
  	// then it needs a buffer to hold these dynamic offsets.
-@@ -390,29 +1354,31 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -390,29 +1361,31 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  		}
  	}
  
@@ -59040,7 +59058,7 @@ index 7a6272ca..d3f94bb0 100644
  
      // To check GLSL conversion
      if (shouldLogGLSL) {
-@@ -513,7 +1479,9 @@ void SPIRVToMSLConverter::logSource(string& log, string& src, const char* srcLan
+@@ -513,7 +1486,9 @@ void SPIRVToMSLConverter::logSource(string& log, string& src, const char* srcLan
  // Although LocalSizeId is the modern mechanism, the Builtin takes precedence if it is present.
  static void getWorkgroupSize(Compiler* pCompiler, SPIREntryPoint& spvEP, uint32_t& x, uint32_t& y, uint32_t& z) {
  	auto& wgSz = spvEP.workgroup_size;
@@ -59051,7 +59069,7 @@ index 7a6272ca..d3f94bb0 100644
  		x = wgSz.id_x ? pCompiler->get_constant(wgSz.id_x).scalar() : 0;
  		y = wgSz.id_y ? pCompiler->get_constant(wgSz.id_y).scalar() : 0;
  		z = wgSz.id_z ? pCompiler->get_constant(wgSz.id_z).scalar() : 0;
-@@ -541,7 +1509,7 @@ void SPIRVToMSLConverter::populateEntryPoint(CompilerMSL* pMSLCompiler,
+@@ -541,7 +1516,7 @@ void SPIRVToMSLConverter::populateEntryPoint(CompilerMSL* pMSLCompiler,
  
  	SPIREntryPoint spvEP;
  	if (options.hasEntryPoint()) {
@@ -59060,7 +59078,7 @@ index 7a6272ca..d3f94bb0 100644
  	} else {
  		const auto& entryPoints = pMSLCompiler->get_entry_points_and_stages();
  		if ( !entryPoints.empty() ) {
-@@ -558,6 +1526,11 @@ void SPIRVToMSLConverter::populateEntryPoint(CompilerMSL* pMSLCompiler,
+@@ -558,6 +1533,11 @@ void SPIRVToMSLConverter::populateEntryPoint(CompilerMSL* pMSLCompiler,
  
  	SpecializationConstant widthSC, heightSC, depthSC;
  	pMSLCompiler->get_work_group_size_specialization_constants(widthSC, heightSC, depthSC);
@@ -59072,7 +59090,7 @@ index 7a6272ca..d3f94bb0 100644
  
  	auto& wgSize = entryPoint.workgroupSize;
  	populateWorkgroupDimension(wgSize.width,  x, widthSC);
-@@ -574,6 +1547,12 @@ bool SPIRVToMSLConverter::usesPhysicalStorageBufferAddressesCapability(Compiler*
+@@ -574,6 +1554,12 @@ bool SPIRVToMSLConverter::usesPhysicalStorageBufferAddressesCapability(Compiler*
  			}
  		}
  	}
