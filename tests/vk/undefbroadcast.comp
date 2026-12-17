@@ -1,0 +1,14 @@
+#version 460
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+// One lane of each subgroup counts and tells the others, which read a variable they never wrote.
+layout(local_size_x = 64) in;
+layout(binding = 0) buffer Out { uint count; uint turns[]; };
+
+void main()
+{
+    uint turn;
+    if (gl_SubgroupInvocationID == 0u)
+        turn = atomicAdd(count, 1u);
+    turns[gl_LocalInvocationIndex] = subgroupShuffle(turn, 0u);
+}

@@ -75,6 +75,11 @@ typedef enum VkMetalFXScaleFlagBitsMVK {
 	/* Temporal: the motion vectors include the camera jitter (DLSS's MVJittered), which MetalFX takes out with the
 	 * jitter offset where it can (macOS 27). */
 	VK_METALFX_SCALE_JITTERED_MOTION_BIT_MVK = 0x10,
+	/* Denoised: the color image may have pixels that were not sampled this frame, and more light in those that were to
+	 * make up for it (RTX Remix's sparse rendering). MetalFX takes such samples for fireflies and loses their light,
+	 * so where pixels are missing, light is spread among those of the same surface first. A MoltenVK before it
+	 * ignores it. */
+	VK_METALFX_SCALE_SPARSE_COLOR_BIT_MVK = 0x20,
 } VkMetalFXScaleFlagBitsMVK;
 
 /*

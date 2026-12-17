@@ -377,10 +377,10 @@ index 69df0349..484ad0fc 100644
  
 diff --git a/MoltenVK/MoltenVK/API/mvk_metalfx.h b/MoltenVK/MoltenVK/API/mvk_metalfx.h
 new file mode 100644
-index 00000000..ddca7980
+index 00000000..fa63fef3
 --- /dev/null
 +++ b/MoltenVK/MoltenVK/API/mvk_metalfx.h
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,149 @@
 +/*
 + * mvk_metalfx.h
 + *
@@ -458,6 +458,11 @@ index 00000000..ddca7980
 +	/* Temporal: the motion vectors include the camera jitter (DLSS's MVJittered), which MetalFX takes out with the
 +	 * jitter offset where it can (macOS 27). */
 +	VK_METALFX_SCALE_JITTERED_MOTION_BIT_MVK = 0x10,
++	/* Denoised: the color image may have pixels that were not sampled this frame, and more light in those that were to
++	 * make up for it (RTX Remix's sparse rendering). MetalFX takes such samples for fireflies and loses their light,
++	 * so where pixels are missing, light is spread among those of the same surface first. A MoltenVK before it
++	 * ignores it. */
++	VK_METALFX_SCALE_SPARSE_COLOR_BIT_MVK = 0x20,
 +} VkMetalFXScaleFlagBitsMVK;
 +
 +/*
@@ -3282,10 +3287,10 @@ index bc1474c5..8e815e18 100644
 +	VkDeviceSize _mtlIndirectBufferOffset = 0;
 +};
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCmdDispatch.mm b/MoltenVK/MoltenVK/Commands/MVKCmdDispatch.mm
-index 2a7eff45..e8b39d06 100644
+index 2a7eff45..3d9310d2 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCmdDispatch.mm
 +++ b/MoltenVK/MoltenVK/Commands/MVKCmdDispatch.mm
-@@ -75,3 +75,291 @@
+@@ -75,3 +75,297 @@
  																			   threadsPerThreadgroup: cmdEncoder->getComputePipeline()->getThreadgroupSize()];
  }
  
@@ -3457,6 +3462,7 @@ index 2a7eff45..e8b39d06 100644
 +		uint32_t usesIFB;
 +		uint64_t resourceHeapAddress;
 +		uint64_t samplerHeapAddress;
++		uint64_t atomic64LocksAddress;
 +	} dispatch = {
 +		_missShaderBindingTable.deviceAddress,
 +		_missShaderBindingTable.stride,
@@ -3480,7 +3486,7 @@ index 2a7eff45..e8b39d06 100644
 +	static_assert(offsetof(Dispatch, pipelineFlags) == offsetof(Dispatch, descriptorSetAddressesAddress) +
 +										 sizeof(dispatch.descriptorSetAddressesAddress));
 +	static_assert(offsetof(Dispatch, resourceHeapAddress) == offsetof(Dispatch, pipelineFlags) + 2 * sizeof(uint32_t));
-+	static_assert(sizeof(Dispatch) == offsetof(Dispatch, resourceHeapAddress) + 2 * sizeof(uint64_t));
++	static_assert(sizeof(Dispatch) == offsetof(Dispatch, resourceHeapAddress) + 3 * sizeof(uint64_t));
 +	const auto& vkRayTracing = cmdEncoder->getVkRayTracing();
 +	struct Upload {
 +		const void* data;
@@ -3514,6 +3520,11 @@ index 2a7eff45..e8b39d06 100644
 +		dispatch.accelerationStructureAddressTableAddress = addressTable->_mtlBuffer.gpuAddress + addressTable->_offset;
 +		[mtlEncoder useResource:addressTable->_mtlBuffer usage:MTLResourceUsageRead];
 +		resources.bindAndResetCompute(mtlEncoder);
++	}
++	if (pipeline->needsAtomic64Locks()) {
++		id<MTLBuffer> locks = cmdEncoder->getDevice()->getAtomic64LockMTLBuffer();
++		dispatch.atomic64LocksAddress = locks.gpuAddress;
++		[mtlEncoder useResource:locks usage:MTLResourceUsageRead | MTLResourceUsageWrite];
 +	}
 +	// VK_EXT_descriptor_heap: the bound heaps (their push data is the push constants).
 +	if (pipeline->getLayout()->isDescriptorHeapLayout()) {
@@ -6820,7 +6831,7 @@ index 5119f856..c5c0cc71 100644
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.mm b/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.mm
-index 3e9fc79f..6befa55e 100644
+index 3e9fc79f..8458925f 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.mm
 +++ b/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.mm
 @@ -22,9 +22,14 @@
@@ -6975,7 +6986,7 @@ index 3e9fc79f..6befa55e 100644
  			cmdEncoder->beginMetalRenderPass(kMVKCommandUseRestartSubpass);
  		}
  	}
-@@ -237,6 +328,404 @@
+@@ -237,6 +328,437 @@
  template class MVKCmdPipelineBarrier<32>;
  
  
@@ -7209,6 +7220,18 @@ index 3e9fc79f..6befa55e 100644
 +		if ( !denoised ) {
 +			if (@available(macOS 14.4, iOS 17.4, *)) { reactive = textures[VK_METALFX_IMAGE_REACTIVE_MVK]; }
 +		}
++		// A denoised scale's sparse color image, with its missing pixels filled in a pass before the scale. The albedo,
++		// normals and depth that pass reads are at the color image's size, as MetalFX has them.
++		id<MTLTexture> sparse = nil;
++		MVKDevice::MVKMetalFXFill fill;
++		if (denoised && mvkIsAnyFlagEnabled(_info.flags, VK_METALFX_SCALE_SPARSE_COLOR_BIT_MVK)) {
++			fill = cmdEncoder->getDevice()->getMetalFXFill(_info.scalerId, MTLSizeMake(color.width, color.height, 1));
++			if (fill.color) {
++				sparse = color;
++				color = fill.color;
++				formats[VK_METALFX_IMAGE_COLOR_MVK] = color.pixelFormat;
++			}
++		}
 +		std::vector<uint32_t> key = { _info.scalerType, (uint32_t)color.width, (uint32_t)color.height,
 +									  (uint32_t)output.width, (uint32_t)output.height, autoExposure, displayMotion,
 +									  nativeOutputMotion, nativeJitteredMotion, reactive != nil };
@@ -7309,6 +7332,27 @@ index 3e9fc79f..6befa55e 100644
 +			[mtlCompute dispatchThreads: MTLSizeMake(motion.width, motion.height, 1) threadsPerThreadgroup: MTLSizeMake(8, 8, 1)];
 +			motionScaleX = motionScaleY = 1.0f;
 +		}
++		if (sparse) {
++			struct { float motionScale[2]; uint32_t depthReversed; uint32_t reset; } args = {
++				{ motionScaleX, motionScaleY },
++				mvkIsAnyFlagEnabled(_info.flags, VK_METALFX_SCALE_DEPTH_REVERSED_BIT_MVK),
++				fill.isNew || mvkIsAnyFlagEnabled(_info.flags, VK_METALFX_SCALE_RESET_BIT_MVK) };
++			[mtlCompute setComputePipelineState: cmdEncoder->getCommandEncodingPool()->getCmdMetalFXFillSparseMTLComputePipelineState()];
++			[mtlCompute setTexture: sparse atIndex: 0];
++			[mtlCompute setTexture: textures[VK_METALFX_IMAGE_DEPTH_MVK] atIndex: 1];
++			[mtlCompute setTexture: textures[VK_METALFX_IMAGE_NORMALS_MVK] atIndex: 2];
++			[mtlCompute setTexture: textures[VK_METALFX_IMAGE_DIFFUSE_ALBEDO_MVK] atIndex: 3];
++			[mtlCompute setTexture: textures[VK_METALFX_IMAGE_SPECULAR_ALBEDO_MVK] atIndex: 4];
++			[mtlCompute setTexture: textures[VK_METALFX_IMAGE_ROUGHNESS_MVK] atIndex: 5];
++			[mtlCompute setTexture: motion atIndex: 6];
++			[mtlCompute setTexture: fill.light[0] atIndex: 7];
++			[mtlCompute setTexture: fill.depth[0] atIndex: 8];
++			[mtlCompute setTexture: color atIndex: 9];
++			[mtlCompute setTexture: fill.light[1] atIndex: 10];
++			[mtlCompute setTexture: fill.depth[1] atIndex: 11];
++			[mtlCompute setBytes: &args length: sizeof(args) atIndex: 0];
++			[mtlCompute dispatchThreads: MTLSizeMake(color.width, color.height, 1) threadsPerThreadgroup: MTLSizeMake(8, 8, 1)];
++		}
 +		[mtlCompute updateFence: fence];
 +		cmdEncoder->endCurrentMetalEncoding();
 +
@@ -7380,7 +7424,7 @@ index 3e9fc79f..6befa55e 100644
  #pragma mark -
  #pragma mark MVKCmdBindPipeline
  
-@@ -260,6 +749,14 @@
+@@ -260,6 +782,14 @@
  	return ((MVKGraphicsPipeline*)_pipeline)->isTessellationPipeline();
  }
  
@@ -7395,7 +7439,7 @@ index 3e9fc79f..6befa55e 100644
  
  #pragma mark -
  #pragma mark MVKCmdBindComputePipeline
-@@ -268,6 +765,18 @@
+@@ -268,6 +798,18 @@
  	cmdEncoder->bindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, _pipeline);
  }
  
@@ -7414,7 +7458,7 @@ index 3e9fc79f..6befa55e 100644
  
  #pragma mark -
  #pragma mark MVKCmdBindDescriptorSetsStatic
-@@ -279,14 +788,16 @@
+@@ -279,14 +821,16 @@
  													   uint32_t firstSet,
  													   uint32_t setCount,
  													   const VkDescriptorSet* pDescriptorSets) {
@@ -7434,7 +7478,7 @@ index 3e9fc79f..6befa55e 100644
  	// Add the descriptor sets
  	_descriptorSets.clear();	// Clear for reuse
  	_descriptorSets.reserve(setCount);
-@@ -373,7 +884,7 @@
+@@ -373,7 +917,7 @@
  
  template <size_t N>
  void MVKCmdPushConstants<N>::encode(MVKCommandEncoder* cmdEncoder) {
@@ -7443,7 +7487,7 @@ index 3e9fc79f..6befa55e 100644
  }
  
  template class MVKCmdPushConstants<64>;
-@@ -381,60 +892,215 @@
+@@ -381,60 +925,215 @@
  template class MVKCmdPushConstants<512>;
  
  
@@ -7680,7 +7724,7 @@ index 3e9fc79f..6befa55e 100644
  		}
  	}
  
-@@ -442,7 +1108,11 @@
+@@ -442,7 +1141,11 @@
  }
  
  void MVKCmdPushDescriptorSet::encode(MVKCommandEncoder* cmdEncoder) {
@@ -7693,7 +7737,7 @@ index 3e9fc79f..6befa55e 100644
  }
  
  MVKCmdPushDescriptorSet::~MVKCmdPushDescriptorSet() {
-@@ -452,24 +1122,24 @@
+@@ -452,24 +1155,24 @@
  
  void MVKCmdPushDescriptorSet::clearDescriptorWrites() {
  	for (VkWriteDescriptorSet &descWrite : _descriptorWrites) {
@@ -7732,7 +7776,7 @@ index 3e9fc79f..6befa55e 100644
  }
  
  
-@@ -481,11 +1151,21 @@
+@@ -481,11 +1184,21 @@
  														 VkPipelineLayout layout,
  														 uint32_t set,
  														 const void* pData) {
@@ -7758,7 +7802,7 @@ index 3e9fc79f..6befa55e 100644
  
  	size_t oldSize = _dataSize;
  	_dataSize = _descUpdateTemplate->getSize();
-@@ -495,6 +1175,15 @@
+@@ -495,6 +1208,15 @@
  	}
  	if (_pData && pData) {
  		mvkCopy(_pData, pData, _dataSize);
@@ -7774,7 +7818,7 @@ index 3e9fc79f..6befa55e 100644
  	}
  
  	return VK_SUCCESS;
-@@ -505,6 +1194,8 @@
+@@ -505,6 +1227,8 @@
  }
  
  MVKCmdPushDescriptorSetWithTemplate::~MVKCmdPushDescriptorSetWithTemplate() {
@@ -14131,7 +14175,7 @@ index 199172a0..77749a22 100644
  		                          offset:mvkEncoder->_pEncodingContext->visibilityResultBuffer.offset()];
  	}
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.h b/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.h
-index e8b7f3e1..c67c13f5 100644
+index e8b7f3e1..b0c6961c 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.h
 +++ b/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.h
 @@ -109,6 +109,18 @@ public:
@@ -14163,7 +14207,7 @@ index e8b7f3e1..c67c13f5 100644
  	/** Returns a MTLComputePipelineState for converting an indirect buffer for use in a tessellated draw. */
  	id<MTLComputePipelineState> getCmdDrawIndirectTessConvertBuffersMTLComputePipelineState(bool indexed);
  
-@@ -142,6 +157,49 @@ public:
+@@ -142,6 +157,52 @@ public:
  	/** Returns a MTLComputePipelineState for converting a Uint8 index buffer to Uint16. */
  	id<MTLComputePipelineState> getConvertUint8IndicesMTLComputePipelineState();
  
@@ -14191,6 +14235,9 @@ index e8b7f3e1..c67c13f5 100644
 +	/** Returns a MTLComputePipelineState bringing MetalFX motion vectors from the output resolution to the input's. */
 +	id<MTLComputePipelineState> getCmdMetalFXDownscaleMotionMTLComputePipelineState();
 +
++	/** MetalSharp: the pipeline that fills the missing pixels of a sparse color image for MetalFX's denoised scaler. */
++	id<MTLComputePipelineState> getCmdMetalFXFillSparseMTLComputePipelineState();
++
 +	/** Returns a MTLComputePipelineState for the prefix sums of geometry shader transform feedback counts. */
 +	id<MTLComputePipelineState> getCmdTransformFeedbackScanMTLComputePipelineState();
 +
@@ -14213,7 +14260,7 @@ index e8b7f3e1..c67c13f5 100644
  	/** Deletes all the internal resources. */
  	void clear();
  
-@@ -171,6 +229,10 @@ protected:
+@@ -171,6 +232,10 @@ protected:
      id<MTLDepthStencilState> _cmdClearDefaultDepthStencilState = nil;
      id<MTLComputePipelineState> _mtlCopyBufferBytesComputePipelineState = nil;
  	id<MTLComputePipelineState> _mtlFillBufferComputePipelineState = nil;
@@ -14224,7 +14271,7 @@ index e8b7f3e1..c67c13f5 100644
  	id<MTLComputePipelineState> _mtlDrawIndirectPopulateIndexesComputePipelineState = nil;
  	// 6 slots, first 3 for non array textures, last 3 for array textures
  	static constexpr uint32_t kColorImageCount = 6u;
-@@ -179,9 +241,28 @@ protected:
+@@ -179,9 +244,29 @@ protected:
  	id<MTLComputePipelineState> _mtlDrawIndirectConvertBuffersComputePipelineState[2] = {nil, nil};
  	id<MTLComputePipelineState> _mtlDrawIndirectCountConvertBuffersComputePipelineState[2] = {nil, nil};
  	id<MTLComputePipelineState> _mtlDrawIndirectCopyZeroDivisorVertexBuffersComputePipelineState = nil;
@@ -14246,6 +14293,7 @@ index e8b7f3e1..c67c13f5 100644
 +	id<MTLComputePipelineState> _mtlExecuteGeneratedCommandsTessVertexICBComputePipelineState = nil;
 +	id<MTLComputePipelineState> _mtlDrawIndexedCopyIndexGeneratedComputePipelineState = nil;
 +	id<MTLComputePipelineState> _mtlMetalFXDownscaleMotionComputePipelineState = nil;
++	id<MTLComputePipelineState> _mtlMetalFXFillSparseComputePipelineState = nil;
 +	id<MTLComputePipelineState> _mtlBuildAccStructConvertComputePipelineState = nil;
 +	id<MTLComputePipelineState> _mtlSerializeAccStructGatherComputePipelineState = nil;
 +	id<MTLComputePipelineState> _mtlBuildAccStructConvertTransformComputePipelineState = nil;
@@ -14254,7 +14302,7 @@ index e8b7f3e1..c67c13f5 100644
 +	id<MTLComputePipelineState> _mtlTraceRaysIndirectConvertComputePipelineState = nil;
  };
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.mm b/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.mm
-index d7fa57c3..1324bf8e 100644
+index d7fa57c3..85afc7f1 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.mm
 +++ b/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.mm
 @@ -108,6 +108,22 @@
@@ -14291,7 +14339,7 @@ index d7fa57c3..1324bf8e 100644
  id<MTLComputePipelineState> MVKCommandEncodingPool::getCmdDrawIndirectCopyZeroDivisorVertexBuffersMTLComputePipelineState() {
  	MVK_ENC_REZ_ACCESS(_mtlDrawIndirectCopyZeroDivisorVertexBuffersComputePipelineState, newCmdDrawIndirectCopyZeroDivisorVertexBuffersMTLComputePipelineState(_commandPool));
  }
-@@ -172,6 +192,78 @@ static constexpr uint32_t getRenderpassLoadStoreStateIndex(MVKFormatType type, b
+@@ -172,6 +192,82 @@ static constexpr uint32_t getRenderpassLoadStoreStateIndex(MVKFormatType type, b
  	MVK_ENC_REZ_ACCESS(_mtlConvertUint8IndicesComputePipelineState, newConvertUint8IndicesMTLComputePipelineState(_commandPool));
  }
  
@@ -14313,6 +14361,10 @@ index d7fa57c3..1324bf8e 100644
 +
 +id<MTLComputePipelineState> MVKCommandEncodingPool::getCmdExecuteGeneratedCommandsComputeICBMTLComputePipelineState() {
 +	MVK_ENC_REZ_ACCESS(_mtlExecuteGeneratedCommandsComputeICBComputePipelineState, newCmdExecuteGeneratedCommandsComputeICBMTLComputePipelineState(_commandPool));
++}
++
++id<MTLComputePipelineState> MVKCommandEncodingPool::getCmdMetalFXFillSparseMTLComputePipelineState() {
++	MVK_ENC_REZ_ACCESS(_mtlMetalFXFillSparseComputePipelineState, newCmdMetalFXFillSparseMTLComputePipelineState(_commandPool));
 +}
 +
 +id<MTLComputePipelineState> MVKCommandEncodingPool::getCmdMetalFXDownscaleMotionMTLComputePipelineState() {
@@ -14370,7 +14422,7 @@ index d7fa57c3..1324bf8e 100644
  void MVKCommandEncodingPool::clear() {
  	lock_guard<mutex> lock(_lock);
  	destroyMetalResources();
-@@ -230,6 +322,17 @@ static constexpr uint32_t getRenderpassLoadStoreStateIndex(MVKFormatType type, b
+@@ -230,6 +326,17 @@ static constexpr uint32_t getRenderpassLoadStoreStateIndex(MVKFormatType type, b
      [_mtlFillBufferComputePipelineState release];
      _mtlFillBufferComputePipelineState = nil;
  
@@ -14388,7 +14440,7 @@ index d7fa57c3..1324bf8e 100644
  	[_mtlDrawIndirectPopulateIndexesComputePipelineState release];
  	_mtlDrawIndirectPopulateIndexesComputePipelineState = nil;
  
-@@ -254,6 +357,9 @@ static constexpr uint32_t getRenderpassLoadStoreStateIndex(MVKFormatType type, b
+@@ -254,6 +361,9 @@ static constexpr uint32_t getRenderpassLoadStoreStateIndex(MVKFormatType type, b
      [_mtlDrawIndirectCopyZeroDivisorVertexBuffersComputePipelineState release];
      _mtlDrawIndirectCopyZeroDivisorVertexBuffersComputePipelineState = nil;
  
@@ -14398,7 +14450,7 @@ index d7fa57c3..1324bf8e 100644
      [_mtlDrawIndirectTessConvertBuffersComputePipelineState[0] release];
      [_mtlDrawIndirectTessConvertBuffersComputePipelineState[1] release];
      _mtlDrawIndirectTessConvertBuffersComputePipelineState[0] = nil;
-@@ -272,4 +378,47 @@ static constexpr uint32_t getRenderpassLoadStoreStateIndex(MVKFormatType type, b
+@@ -272,4 +382,50 @@ static constexpr uint32_t getRenderpassLoadStoreStateIndex(MVKFormatType type, b
  
      [_mtlConvertUint8IndicesComputePipelineState release];
      _mtlConvertUint8IndicesComputePipelineState = nil;
@@ -14429,6 +14481,9 @@ index d7fa57c3..1324bf8e 100644
 +    [_mtlMetalFXDownscaleMotionComputePipelineState release];
 +    _mtlMetalFXDownscaleMotionComputePipelineState = nil;
 +
++    [_mtlMetalFXFillSparseComputePipelineState release];
++    _mtlMetalFXFillSparseComputePipelineState = nil;
++
 +	[_mtlBuildAccStructConvertComputePipelineState release];
 +	_mtlBuildAccStructConvertComputePipelineState = nil;
 +
@@ -14447,7 +14502,7 @@ index d7fa57c3..1324bf8e 100644
 +	_mtlTraceRaysIndirectConvertComputePipelineState = nil;
  }
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h b/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h
-index 9a72cc2a..0f098701 100644
+index 9a72cc2a..5c1ce24c 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h
 +++ b/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h
 @@ -108,12 +108,446 @@ kernel void cmdCopyBufferBytes(device uint8_t* src [[ buffer(0) ]],
@@ -15123,7 +15178,7 @@ index 9a72cc2a..0f098701 100644
  typedef struct alignas(8) {
  	uint32_t count;
  	uint32_t countHigh;
-@@ -503,23 +1062,534 @@ kernel void cmdCopyQueryPoolResultsToBuffer(const device VisibilityBuffer* src [
+@@ -503,21 +1062,658 @@ kernel void cmdCopyQueryPoolResultsToBuffer(const device VisibilityBuffer* src [
                                              constant uint& numQueries [[buffer(3)]],
                                              constant uint& flags [[buffer(4)]],
                                              constant QueryStatus* availability [[buffer(5)]],
@@ -15464,7 +15519,8 @@ index 9a72cc2a..0f098701 100644
 +		device void* a = reinterpret_cast<device void*>(mvkDGCReadAddress(src));
 +		if (tok.hasStride) {
 +			cmd.set_vertex_buffer(a, reinterpret_cast<const device uint32_t*>(src)[3], tok.index);
-+		} else {
+ 		} else {
+-			destCount[1] = availability[query] != Initial ? 1 : 0;
 +			cmd.set_vertex_buffer(a, tok.index);
 +		}
 +	}
@@ -15496,16 +15552,15 @@ index 9a72cc2a..0f098701 100644
 +		// VkDrawIndexedIndirectCommand: { indexCount, instanceCount, firstIndex, vertexOffset, firstInstance }.
 +		if (indexType == 0) {
 +			cmd.draw_indexed_primitives(prim, args[0], reinterpret_cast<const device ushort*>(indexAddress) + args[2], instanceCount, int(args[3]), args[4]);
- 		} else {
--			destCount[1] = availability[query] != Initial ? 1 : 0;
++		} else {
 +			cmd.draw_indexed_primitives(prim, args[0], reinterpret_cast<const device uint*>(indexAddress) + args[2], instanceCount, int(args[3]), args[4]);
- 		}
++		}
 +	} else {
 +		// VkDrawIndirectCommand: { vertexCount, instanceCount, firstVertex, firstInstance }.
 +		cmd.draw_primitives(prim, args[2], args[0], instanceCount, args[3]);
- 	}
- }
- 
++	}
++}
++
 +// Dispatches: each counted sequence becomes an indirect command buffer dispatch with every buffer the pipeline uses
 +// (captured on the CPU) and its own push constants, and the buffer runs only the counted ones.
 +typedef struct {
@@ -15617,6 +15672,132 @@ index 9a72cc2a..0f098701 100644
 +	downscaled.write(float4(mv, 0.0, 0.0), pos);
 +}
 +
++// A frame of which only some pixels were sampled, each with the light of those that were not (its radiance over its
++// chance to be sampled): where pixels are missing, each takes the mean of the light of those around it on the same
++// surface, found by depth and normal, over this frame and the ones before, followed by the motion vectors, and gets
++// its own albedo back, so textures stay as they are. The mean keeps the light's amount, whatever share was sampled.
++// Where few are missing the frame is left as it is.
++struct FillSparseArgs {
++	float2 motionScale;
++	uint depthReversed;
++	uint reset;
++};
++kernel void cmdMetalFXFillSparse(texture2d<float, access::read> color [[texture(0)]],
++                                 texture2d<float, access::read> depth [[texture(1)]],
++                                 texture2d<float, access::read> normals [[texture(2)]],
++                                 texture2d<float, access::read> diffuse [[texture(3)]],
++                                 texture2d<float, access::read> specular [[texture(4)]],
++                                 texture2d<float, access::read> roughness [[texture(5)]],
++                                 texture2d<float, access::read> motion [[texture(6)]],
++                                 texture2d<float, access::read> lastLight [[texture(7)]],
++                                 texture2d<float, access::read> lastDepth [[texture(8)]],
++                                 texture2d<float, access::write> filled [[texture(9)]],
++                                 texture2d<float, access::write> nextLight [[texture(10)]],
++                                 texture2d<float, access::write> nextDepth [[texture(11)]],
++                                 constant FillSparseArgs& args [[buffer(0)]],
++                                 uint2 pos [[thread_position_in_grid]]) {
++	const int2 last = int2(filled.get_width(), filled.get_height()) - 1;
++	const int2 at = int2(pos);
++	if (any(at > last)) { return; }
++	// A sample too bright for the image's format reads as infinity, which would spread.
++	#define FILL_COLOR(p) (clamp(color.read(p), 0.0, 65504.0))
++	const float4 own = FILL_COLOR(pos);
++	const float3 luma = float3(0.2126, 0.7152, 0.0722);
++
++	// Distance is in proportion to 1 / d, and d of a flat surface changes evenly across the screen.
++	#define FILL_DEPTH(p) (args.depthReversed ? depth.read(uint2(clamp(p, 0, last))).x : 1.0 - depth.read(uint2(clamp(p, 0, last))).x)
++	#define FILL_ALBEDO(p) (max(diffuse.read(p).rgb + specular.read(p).rgb, 0.02))
++	const float d = FILL_DEPTH(at);
++	nextDepth.write(float4(d), pos);
++
++	// The share of missing pixels nearby: those far darker than the mean. The brightest is left out of it: a rare
++	// sample thousands of times as bright as the others would make them all look missing, and leave a square spot.
++	float lum[25];
++	float sum = 0.0;
++	float brightest = 0.0;
++	for (int i = 0; i < 25; i++) {
++		lum[i] = min(dot(FILL_COLOR(uint2(clamp(at + int2(i % 5, i / 5) - 2, 0, last))).rgb, luma), 1000.0);
++		sum += lum[i];
++		brightest = max(brightest, lum[i]);
++	}
++	if (sum > brightest) { sum -= brightest; }
++	const float dark = sum / 25.0 * 0.05;
++	int missing = 0;
++	for (int i = 0; i < 25; i++) { missing += lum[i] <= dark; }
++	const float share = float(missing) / 25.0;
++	const float blend = smoothstep(0.1, 0.3, share);
++	const float3 albedo = FILL_ALBEDO(pos);
++	// The light of the samples around here, as bright as they may be where there are no frames before to tell.
++	const float around = sum / max(24.0 - float(missing), 1.0) / max(dot(albedo, luma), 0.02) * 3.0 + 1e-4;
++	if (blend <= 0.0) {
++		const float3 e = own.rgb / albedo;
++		filled.write(own, pos);
++		nextLight.write(float4(e * min(1.0, around / max(dot(e, luma), 1e-6)), 1.0), pos);
++		return;
++	}
++
++	const float left = d - FILL_DEPTH(at - int2(1, 0)), right = FILL_DEPTH(at + int2(1, 0)) - d;
++	const float up = d - FILL_DEPTH(at - int2(0, 1)), down = FILL_DEPTH(at + int2(0, 1)) - d;
++	const float2 slope = float2(abs(left) < abs(right) ? left : right, abs(up) < abs(down) ? up : down);
++	const float near = max(abs(d) * 0.01, 1e-9);
++
++	// The light here in the frames before, where the surface was seen then too, and how many frames it is the mean of.
++	float4 history = 0.0;
++	if ( !args.reset ) {
++		const float2 was = float2(pos) + motion.read(pos).xy * args.motionScale;
++		const int2 corner = int2(floor(was));
++		const float2 part = was - float2(corner);
++		float found = 0.0;
++		for (int i = 0; i < 4; i++) {
++			const int2 p = corner + int2(i & 1, i >> 1);
++			if (any(p < 0) || any(p > last)) { continue; }
++			const float off = abs(lastDepth.read(uint2(p)).x - d - dot(slope, float2(p) - was));
++			if (off > abs(d) * 0.05 + 2.0 * (abs(slope.x) + abs(slope.y))) { continue; }
++			const float w = ((i & 1) ? part.x : 1.0 - part.x) * ((i >> 1) ? part.y : 1.0 - part.y);
++			history += lastLight.read(uint2(p)) * w;
++			found += w;
+ 		}
++		history = found > 0.05 ? history / found : 0.0;
+ 	}
++
++	// This frame's light around: closer by where there are frames before to add it to, wider where there are none.
++	// A sample many times as bright as those frames, or the samples around, make likely is held to that, so it does
++	// not leave a spot.
++	const int radius = history.a >= 12.0 ? 2 : (history.a >= 4.0 ? 4 : 7);
++	const float falloff = 1.0 / float(radius * radius + 1);
++	const float likely = history.a >= 4.0 ? (dot(history.rgb, luma) / max(1.0 - share, 0.04) + 1e-4) * 8.0 : around;
++	const float3 n = normals.read(pos).xyz;
++	float3 light = 0.0;
++	float total = 0.0;
++	for (int y = -radius; y <= radius; y++) {
++		for (int x = -radius; x <= radius; x++) {
++			const int2 p = at + int2(x, y);
++			if (any(p < 0) || any(p > last)) { continue; }
++			const uint2 q = uint2(p);
++			const float off = abs(FILL_DEPTH(p) - d - dot(slope, float2(x, y)));
++			const float bend = saturate(dot(normals.read(q).xyz, n));
++			const float bend4 = bend * bend * bend * bend;
++			const float w = exp(-float(x * x + y * y) * falloff - off / near) * bend4 * bend4;
++			const float3 sampled = FILL_COLOR(q).rgb;
++			if (any(sampled > 0.0)) {
++				const float3 e = sampled / FILL_ALBEDO(q);
++				light += e * min(1.0, likely / max(dot(e, luma), 1e-6)) * w;
++			}
++			total += w;
++		}
++	}
++	const float3 mean = total > 0.0 ? light / total : own.rgb / albedo;
++
++	// Reflections move with the camera, so a smooth surface keeps fewer frames.
++	const float frames = min(history.a + 1.0, mix(6.0, 48.0, saturate(roughness.read(pos).x * 2.0)));
++	const float3 held = mix(history.rgb, mean, 1.0 / frames);
++	nextLight.write(float4(held, frames), pos);
++	filled.write(float4(mix(own.rgb, held * albedo, blend), own.a), pos);
++	#undef FILL_DEPTH
++	#undef FILL_COLOR
++	#undef FILL_ALBEDO
++}
++
 +// vkCmdDrawIndirectByteCountEXT: the vertex count is the counter's bytes past counterOffset over the stride.
 +kernel void cmdDrawIndirectByteCount(const device uint32_t& counter [[buffer(0)]],
 +                                     device MTLDrawPrimitivesIndirectArguments& args [[buffer(1)]],
@@ -15659,12 +15840,10 @@ index 9a72cc2a..0f098701 100644
 +	dispatch.threadgroupsPerGrid[0] = (count + threadWidth - 1) / threadWidth;
 +	dispatch.threadgroupsPerGrid[1] = instanceCount;
 +	dispatch.threadgroupsPerGrid[2] = 1;
-+}
-+
+ }
+ 
  kernel void accumulateOcclusionQueryResults(uint pos [[thread_position_in_grid]],
-                                             const device QueryResultOffsets* offsets  [[buffer(0)]],
-                                             device AtomicVisibilityBuffer* dst_buffer [[buffer(1)]],
-@@ -547,4 +1617,272 @@ kernel void convertUint8IndicesRaw(device uint8_t* src [[ buffer(0) ]],
+@@ -547,4 +1743,272 @@ kernel void convertUint8IndicesRaw(device uint8_t* src [[ buffer(0) ]],
  	uint8_t idx = src[pos];
  	dst[pos] = idx;
  }
@@ -16072,7 +16251,7 @@ index 3aeed65b..10e52654 100644
 -
 -
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.h b/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.h
-index fef56feb..f74c9e07 100644
+index fef56feb..ccd66c4b 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.h
 +++ b/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.h
 @@ -344,6 +344,18 @@ public:
@@ -16107,7 +16286,7 @@ index fef56feb..f74c9e07 100644
  	/** Returns a new MTLComputePipelineState for converting an indirect buffer for use in a tessellated draw. */
  	id<MTLComputePipelineState> newCmdDrawIndirectTessConvertBuffersMTLComputePipelineState(bool indexed,
  																				 MVKVulkanAPIDeviceObject* owner);
-@@ -385,6 +403,51 @@ public:
+@@ -385,6 +403,52 @@ public:
  	/** Returns a new MTLComputePipelineState for converting a Uint8 index buffer to Uint16. */
  	id<MTLComputePipelineState> newConvertUint8IndicesMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner);
  
@@ -16134,6 +16313,7 @@ index fef56feb..f74c9e07 100644
 +
 +	/** Returns a new MTLComputePipelineState bringing MetalFX motion vectors from the output resolution to the input's. */
 +	id<MTLComputePipelineState> newCmdMetalFXDownscaleMotionMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner);
++	id<MTLComputePipelineState> newCmdMetalFXFillSparseMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner);
 +
 +	/** Returns a new MTLComputePipelineState for the prefix sums of geometry shader transform feedback counts. */
 +	id<MTLComputePipelineState> newCmdTransformFeedbackScanMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner);
@@ -16159,7 +16339,7 @@ index fef56feb..f74c9e07 100644
  
  #pragma mark Construction
  
-@@ -394,18 +457,22 @@ public:
+@@ -394,18 +458,22 @@ public:
  
  protected:
  	void initMTLLibrary();
@@ -16185,7 +16365,7 @@ index fef56feb..f74c9e07 100644
  	MVKDeviceMemory* _transferImageMemory;
  };
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm b/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm
-index 48fc9879..7393b1b5 100644
+index 48fc9879..8f7e2933 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm
 +++ b/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm
 @@ -378,8 +378,31 @@
@@ -16256,7 +16436,7 @@ index 48fc9879..7393b1b5 100644
  id<MTLComputePipelineState> MVKCommandResourceFactory::newCmdDrawIndirectCopyZeroDivisorVertexBuffersMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner) {
  	return newMTLComputePipelineState("cmdDrawIndirectCopyZeroDivisorVertexBuffers", owner);
  }
-@@ -623,6 +666,54 @@
+@@ -623,6 +666,58 @@
  	return newMTLComputePipelineState("accumulateOcclusionQueryResults", owner);
  }
  
@@ -16278,6 +16458,10 @@ index 48fc9879..7393b1b5 100644
 +
 +id<MTLComputePipelineState> MVKCommandResourceFactory::newCmdExecuteGeneratedCommandsComputeICBMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner) {
 +	return newMTLComputePipelineState("cmdExecuteGeneratedCommandsComputeICB", owner);
++}
++
++id<MTLComputePipelineState> MVKCommandResourceFactory::newCmdMetalFXFillSparseMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner) {
++	return newMTLComputePipelineState("cmdMetalFXFillSparse", owner);
 +}
 +
 +id<MTLComputePipelineState> MVKCommandResourceFactory::newCmdMetalFXDownscaleMotionMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner) {
@@ -16311,7 +16495,7 @@ index 48fc9879..7393b1b5 100644
  id<MTLComputePipelineState> MVKCommandResourceFactory::newConvertUint8IndicesMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner) {
  #if MVK_USE_METAL_PRIVATE_API
  	if (getMVKConfig().useMetalPrivateAPI) {
-@@ -633,15 +724,46 @@
+@@ -633,15 +728,46 @@
  	return newMTLComputePipelineState("convertUint8Indices", owner);
  }
  
@@ -16360,7 +16544,7 @@ index 48fc9879..7393b1b5 100644
  	[nsFuncName release];														// temp release
  	addPerformanceInterval(getPerformanceStats().shaderCompilation.functionRetrieval, startTime);
  	return mtlFunc;
-@@ -683,8 +805,9 @@
+@@ -683,8 +809,9 @@
  }
  
  id<MTLComputePipelineState> MVKCommandResourceFactory::newMTLComputePipelineState(const char* funcName,
@@ -16372,7 +16556,7 @@ index 48fc9879..7393b1b5 100644
  	// Providing a function directly may cause issues with Metal shader validation layer object
  	// management for some reason, so create a temporary pipeline descriptor to provide instead.
  	MTLComputePipelineDescriptor* plDesc = [MTLComputePipelineDescriptor new];		// temp retain
-@@ -702,9 +825,46 @@
+@@ -702,9 +829,46 @@
  
  MVKCommandResourceFactory::MVKCommandResourceFactory(MVKDevice* device) : MVKBaseDeviceObject(device) {
  	initMTLLibrary();
@@ -16419,7 +16603,7 @@ index 48fc9879..7393b1b5 100644
  // Initializes the Metal shaders used for command activity.
  void MVKCommandResourceFactory::initMTLLibrary() {
      @autoreleasepool {
-@@ -730,6 +890,9 @@
+@@ -730,6 +894,9 @@
  }
  
  MVKCommandResourceFactory::~MVKCommandResourceFactory() {
@@ -20615,7 +20799,7 @@ index 3cdc6234..66db96b1 100644
  					break;
  			}
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
-index 534a414f..ac92f4e3 100644
+index 534a414f..cb202cc1 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
 @@ -27,8 +27,19 @@
@@ -21301,7 +21485,7 @@ index 534a414f..ac92f4e3 100644
  	bool hasResidencySet() {
  #if MVK_XCODE_16
  		return _residencySet != nil;
-@@ -1050,12 +1487,39 @@ public:
+@@ -1050,12 +1487,50 @@ public:
  		return _barrierFences[stage][index];
  	}
  
@@ -21316,6 +21500,17 @@ index 534a414f..ac92f4e3 100644
 +
 +	/** MetalSharp: held from setting a kept scaler's textures until it is encoded, as command buffers share it. */
 +	std::mutex& getMetalFXEncodeLock() { return _metalFXEncodeLock; }
++
++	/** MetalSharp: what the missing pixels of a scaler's color image are filled with (cmdMetalFXFillSparse). */
++	struct MVKMetalFXFill {
++		id<MTLTexture> color = nil;			// The color image with its missing pixels filled
++		id<MTLTexture> light[2] = {};		// The light without albedo, over the last frames, and this one's
++		id<MTLTexture> depth[2] = {};		// The last frame's depth, and this one's
++		bool isNew = true;					// There is no last frame
++	};
++
++	/** MetalSharp: those of a scaler for its next frame, of that size, with the last frame's first. */
++	MVKMetalFXFill getMetalFXFill(uint64_t scalerId, MTLSize size);
 +
 +	/** MetalSharp: releases the MetalFX scalers kept under these ids. */
 +	void releaseMetalFXScalers(const uint64_t* scalerIds, uint32_t count);
@@ -21341,7 +21536,7 @@ index 534a414f..ac92f4e3 100644
  	MVKImage* addImage(MVKImage* mvkImg);
  	MVKImage* removeImage(MVKImage* mvkImg);
      void initPerformanceTracking();
-@@ -1076,6 +1540,8 @@ protected:
+@@ -1076,6 +1551,8 @@ protected:
  	void getDescriptorVariableDescriptorCountLayoutSupport(const VkDescriptorSetLayoutCreateInfo* pCreateInfo,
  														   VkDescriptorSetLayoutSupport* pSupport,
  														   VkDescriptorSetVariableDescriptorCountLayoutSupport* pVarDescSetCountSupport);
@@ -21350,7 +21545,7 @@ index 534a414f..ac92f4e3 100644
  	bool readGPUCapturePipe() { char dummy; return _capturePipeFileDesc >= 0 && read(_capturePipeFileDesc, &dummy, 1) > 0; };
  
  	MVKPhysicalDevice* _physicalDevice = nullptr;
-@@ -1093,11 +1559,39 @@ protected:
+@@ -1093,11 +1570,40 @@ protected:
  
  	id<MTLFence> _barrierFences[kMVKBarrierStageCount][kMVKBarrierFenceCount];
  
@@ -21359,6 +21554,7 @@ index 534a414f..ac92f4e3 100644
 +		id scaler = nil;
 +		id<MTLFence> fence = nil;
 +		id<MTLTexture> motion = nil;	// Motion vectors brought to the input resolution.
++		MVKMetalFXFill fill;			// A sparse color image with its missing pixels filled.
 +	};
 +	std::unordered_map<uint64_t, MVKMetalFXScaler> _metalFXScalers;
 +	std::mutex _metalFXScalersLock;
@@ -21390,7 +21586,7 @@ index 534a414f..ac92f4e3 100644
  	MVKSmallVector<MVKPrivateDataSlot*> _privateDataSlots;
  	MVKSmallVector<bool> _privateDataSlotsAvailability;
  	MVKSmallVector<MVKSemaphoreImpl*> _awaitingSemaphores;
-@@ -1105,16 +1599,86 @@ protected:
+@@ -1105,16 +1611,86 @@ protected:
  	MVKSmallVector<MVKVisibilityBuffer> _visibilityBuffers;
  	MVKLiveResourceSet _liveResources;
  	std::mutex _rezLock;
@@ -21477,7 +21673,7 @@ index 534a414f..ac92f4e3 100644
  	int _capturePipeFileDesc = -1;
  	bool _isPerformanceTracking = false;
  	bool _isCurrentlyAutoGPUCapturing = false;
-@@ -1165,12 +1729,15 @@ public:
+@@ -1165,12 +1741,15 @@ public:
  
  	/** Device features available and enabled. */
  	const VkPhysicalDeviceFeatures& getEnabledFeatures() const { return _device->_enabledFeatures; }
@@ -21495,7 +21691,7 @@ index 534a414f..ac92f4e3 100644
  #include "MVKDeviceFeatureStructs.def"
  
  	/** Pointer to the Metal-specific features of the underlying physical device. */
-@@ -1275,6 +1842,62 @@ protected:
+@@ -1275,6 +1854,62 @@ protected:
  };
  
  
@@ -21559,7 +21755,7 @@ index 534a414f..ac92f4e3 100644
  #pragma mark MVKDeviceObjectPool
  
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
-index 359f8a2b..79c13d94 100644
+index 359f8a2b..38220833 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
 @@ -18,9 +18,11 @@
@@ -24397,7 +24593,9 @@ index 359f8a2b..79c13d94 100644
 +}
 +
 +void MVKDevice::updateGPUAddressableBufferIndex(MVKBuffer* mvkBuff) {
-+	lock_guard<mutex> lock(_rezLock);
+ 	lock_guard<mutex> lock(_rezLock);
+-	for (auto& buff : _gpuAddressableBuffers) {
+-		resources.add(buff->getMTLBuffer(), stage, true);
 +	updateGPUAddressableBufferIndexLocked(mvkBuff);
 +}
 +
@@ -24761,9 +24959,7 @@ index 359f8a2b..79c13d94 100644
 +}
 +
 +void MVKDevice::removeGPUAddressableAccelerationStructure(MVKAccelerationStructure* accelerationStructure) {
- 	lock_guard<mutex> lock(_rezLock);
--	for (auto& buff : _gpuAddressableBuffers) {
--		resources.add(buff->getMTLBuffer(), stage, true);
++	lock_guard<mutex> lock(_rezLock);
 +	mvkRemoveFirstOccurance(_gpuAddressableAccelerationStructures, accelerationStructure);
 +}
 +
@@ -26301,7 +26497,47 @@ index 359f8a2b..79c13d94 100644
  }
  
  void MVKDevice::initPhysicalDevice(MVKPhysicalDevice* physicalDevice, const VkDeviceCreateInfo* pCreateInfo) {
-@@ -5548,7 +9170,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5342,23 +8964,31 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+ 
+ 	_physicalDevice->getFeatures(&pdFeats2);
+ 
++	// MetalSharp: a program that asks for pipeline statistics queries, which Apple GPUs don't have, still gets its device,
++	// without them: Quake II RTX asks for them and never makes one. Making such a query pool still fails.
++	VkPhysicalDeviceFeatures availableCoreFeatures = pdFeats2.features;
++	const bool noPipelineStatistics = !availableCoreFeatures.pipelineStatisticsQuery;
++	availableCoreFeatures.pipelineStatisticsQuery = VK_TRUE;
++	auto enableCoreFeatures = [&](const auto* pRequestedStruct, const VkPhysicalDeviceFeatures& requested) {
++		enableFeatures(pRequestedStruct, &_enabledFeatures.robustBufferAccess, &requested.robustBufferAccess,
++					   &availableCoreFeatures.robustBufferAccess, 55);
++		if (noPipelineStatistics && requested.pipelineStatisticsQuery) {
++			_enabledFeatures.pipelineStatisticsQuery = VK_FALSE;
++			reportWarning(VK_ERROR_FEATURE_NOT_PRESENT, "vkCreateDevice(): Pipeline statistics queries were asked for. This device has none, and the device is made without them.");
++		}
++	};
++
+ 	//Enable device features based on requested and available features,
+ 	// including extended features that are requested in the pNext chain.
+ 	if (pCreateInfo->pEnabledFeatures) {
+-		enableFeatures(pCreateInfo->pEnabledFeatures,
+-					   &_enabledFeatures.robustBufferAccess,
+-					   &pCreateInfo->pEnabledFeatures->robustBufferAccess,
+-					   &pdFeats2.features.robustBufferAccess, 55);
++		enableCoreFeatures(pCreateInfo->pEnabledFeatures, *pCreateInfo->pEnabledFeatures);
+ 	}
+ 
+ 	for (const auto* next = (VkBaseInStructure*)pCreateInfo->pNext; next; next = next->pNext) {
+ 		switch ((uint32_t)next->sType) {
+ 			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2: {
+ 				auto* requestedFeatures = (VkPhysicalDeviceFeatures2*)next;
+-				enableFeatures(requestedFeatures,
+-							   &_enabledFeatures.robustBufferAccess,
+-							   &requestedFeatures->features.robustBufferAccess,
+-							   &pdFeats2.features.robustBufferAccess, 55);
++				enableCoreFeatures(requestedFeatures, requestedFeatures->features);
+ 				break;
+ 			}
+ 
+@@ -5548,7 +9178,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		auto& queues = _queuesByQueueFamilyIndex[qfIdx];
  		uint32_t qCnt = min(pQFInfo->queueCount, qfProps.queueCount);
  		for (uint32_t qIdx = 0; qIdx < qCnt; qIdx++) {
@@ -26312,7 +26548,7 @@ index 359f8a2b..79c13d94 100644
  		}
  	}
  }
-@@ -5575,7 +9199,64 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5575,7 +9207,99 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	}
  }
  
@@ -26343,6 +26579,39 @@ index 359f8a2b..79c13d94 100644
 +	return [entry.scaler retain];
 +}
 +
++static void mvkReleaseMetalFXFill(MVKDevice::MVKMetalFXFill& fill) {
++	[fill.color release];
++	for (int i = 0; i < 2; i++) { [fill.light[i] release]; [fill.depth[i] release]; }
++	fill = {};
++}
++
++MVKDevice::MVKMetalFXFill MVKDevice::getMetalFXFill(uint64_t scalerId, MTLSize size) {
++	lock_guard<mutex> lock(_metalFXScalersLock);
++	auto& fill = _metalFXScalers[scalerId].fill;
++	if ( !fill.color || fill.color.width != size.width || fill.color.height != size.height ) {
++		mvkReleaseMetalFXFill(fill);
++		id<MTLTexture> (^make)(MTLPixelFormat) = ^id<MTLTexture>(MTLPixelFormat format) {
++			MTLTextureDescriptor* desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: format
++																							width: size.width
++																						   height: size.height
++																						mipmapped: NO];
++			desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
++			desc.storageMode = MTLStorageModePrivate;
++			return [_physicalDevice->getMTLDevice() newTextureWithDescriptor: desc];	// retained
++		};
++		fill.color = make(MTLPixelFormatRGBA16Float);
++		for (int i = 0; i < 2; i++) {
++			fill.light[i] = make(MTLPixelFormatRGBA16Float);
++			fill.depth[i] = make(MTLPixelFormatR32Float);
++		}
++	}
++	MVKMetalFXFill next = fill;
++	std::swap(fill.light[0], fill.light[1]);
++	std::swap(fill.depth[0], fill.depth[1]);
++	fill.isNew = false;
++	return next;
++}
++
 +void MVKDevice::releaseMetalFXScalers(const uint64_t* scalerIds, uint32_t count) {
 +	lock_guard<mutex> lock(_metalFXScalersLock);
 +	for (uint32_t i = 0; i < count; i++) {
@@ -26351,6 +26620,7 @@ index 359f8a2b..79c13d94 100644
 +		[found->second.scaler release];
 +		[found->second.fence release];
 +		[found->second.motion release];
++		mvkReleaseMetalFXFill(found->second.fill);
 +		_metalFXScalers.erase(found);
 +	}
 +}
@@ -26370,6 +26640,7 @@ index 359f8a2b..79c13d94 100644
 +		[entry.second.scaler release];
 +		[entry.second.fence release];
 +		[entry.second.motion release];
++		mvkReleaseMetalFXFill(entry.second.fill);
 +	}
 +	_metalFXScalers.clear();
 +	for (auto& icb : _dgcFreeICBs) { [icb.first release]; }
@@ -26377,7 +26648,7 @@ index 359f8a2b..79c13d94 100644
  	if (_isPerformanceTracking) {
  		auto perfLogStyle = getMVKConfig().activityPerformanceLoggingStyle;
  		if (perfLogStyle == MVK_CONFIG_ACTIVITY_PERFORMANCE_LOGGING_STYLE_DEVICE_LIFETIME) {
-@@ -5591,16 +9272,40 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5591,16 +9315,40 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	for (auto& queues : _queuesByQueueFamilyIndex) {
  		mvkDestroyContainerContents(queues);
  	}
@@ -28739,7 +29010,7 @@ index ef69994a..b5394304 100644
  }
 -
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h
-index e385e9bd..28fcd12a 100644
+index e385e9bd..84d9418a 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h
 @@ -28,8 +28,11 @@
@@ -29008,7 +29279,7 @@ index e385e9bd..28fcd12a 100644
 +	std::mutex _executablesLock;
 +	MVKSmallVector<Executable, 2> _executables;
 +};
-+
+ 
 +
 +#pragma mark -
 +#pragma mark MVKDynamicVertexInput
@@ -29059,7 +29330,7 @@ index e385e9bd..28fcd12a 100644
 +
 +	/** Returns the create info the copy holds. It's valid as long as the copy. */
 +	static const VkGraphicsPipelineCreateInfo* getCreateInfo(const MVKGraphicsPipelineCreateInfoCopy& copy);
- 
++
 +	MVKGraphicsPipelineLibrary(MVKDevice* device, MVKPipelineCache* pipelineCache,
 +							   const std::shared_ptr<MVKGraphicsPipelineCreateInfoCopy>& createInfo);
 +
@@ -29233,17 +29504,17 @@ index e385e9bd..28fcd12a 100644
 +	 * or a variant of it for the render pass's attachment formats, as getPipelineStateForAttachments() does.
 +	 */
 +	id<MTLRenderPipelineState> getMultiviewPipelineStateForAttachments(uint32_t mv, const MVKRenderPassAttachmentFormats& formats);
-+
-+	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated or transform feedback draw with no indices. */
-+	id<MTLComputePipelineState> getVertexStageState() { return _mtlVertexStageState; }
  
 -	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated draw with 16-bit indices. */
 -	id<MTLComputePipelineState> getTessVertexStageIndex16State() { return _mtlTessVertexStageIndex16State; }
-+	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated or transform feedback draw with 16-bit indices. */
-+	id<MTLComputePipelineState> getVertexStageIndex16State() { return _mtlVertexStageIndex16State; }
++	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated or transform feedback draw with no indices. */
++	id<MTLComputePipelineState> getVertexStageState() { return _mtlVertexStageState; }
  
 -	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated draw with 32-bit indices. */
 -	id<MTLComputePipelineState> getTessVertexStageIndex32State() { return _mtlTessVertexStageIndex32State; }
++	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated or transform feedback draw with 16-bit indices. */
++	id<MTLComputePipelineState> getVertexStageIndex16State() { return _mtlVertexStageIndex16State; }
++
 +	/** Returns the MTLComputePipelineState object for the vertex stage of a tessellated or transform feedback draw with 32-bit indices. */
 +	id<MTLComputePipelineState> getVertexStageIndex32State() { return _mtlVertexStageIndex32State; }
 +
@@ -29607,7 +29878,7 @@ index e385e9bd..28fcd12a 100644
  
  	/** Returns a list of implicit buffers used by the given stage. */
  	const MVKImplicitBufferBindings& getImplicitBuffers(MVKShaderStage stage = kMVKShaderStageCompute) const { return getStageResources(stage).implicitBuffers; }
-@@ -441,6 +1014,29 @@ public:
+@@ -441,6 +1014,34 @@ public:
  	/** Returns the threadgroup size */
  	const MTLSize& getThreadgroupSize() const { return _mtlThreadgroupSize; }
  
@@ -29632,12 +29903,17 @@ index e385e9bd..28fcd12a 100644
 +	bool needsAccelerationStructureAddressTable() const {
 +		return _stageResources.implicitBuffers.needed.has(MVKImplicitBuffer::AccelerationStructureAddressTable);
 +	}
++
++	/** Whether a shader uses the lock table of 64-bit atomics. */
++	bool needsAtomic64Locks() const {
++		return _stageResources.implicitBuffers.needed.has(MVKImplicitBuffer::Atomic64Locks);
++	}
 +	bool usesAccelerationStructures() const { return _stageResources.usesAccelerationStructures(); }
 +
  	/** Constructs an instance for the device and parent (which may be NULL). */
  	MVKComputePipeline(MVKDevice* device,
  					   MVKPipelineCache* pipelineCache,
-@@ -450,17 +1046,131 @@ public:
+@@ -450,17 +1051,131 @@ public:
  	~MVKComputePipeline() override;
  
  protected:
@@ -29775,7 +30051,7 @@ index e385e9bd..28fcd12a 100644
  };
  
  
-@@ -483,8 +1193,14 @@ public:
+@@ -483,8 +1198,14 @@ public:
  	 * memory location, and returns the number of bytes serialized in pDataSize. If pData is null,
  	 * returns the number of bytes required to serialize the contents of this pipeline cache.
  	 */
@@ -29790,7 +30066,7 @@ index e385e9bd..28fcd12a 100644
  	/**
  	 * Return a shader library for the shader conversion configuration, from the
  	 * pipeline's pipeline cache, or compiled from source in the shader module.
-@@ -498,6 +1214,9 @@ public:
+@@ -498,6 +1219,9 @@ public:
  	/** Merges the contents of the specified number of pipeline caches into this cache. */
  	VkResult mergePipelineCaches(uint32_t srcCacheCount, const VkPipelineCache* pSrcCaches);
  
@@ -29800,7 +30076,7 @@ index e385e9bd..28fcd12a 100644
  #pragma mark Construction
  
  	/** Constructs an instance for the specified device. */
-@@ -509,7 +1228,13 @@ protected:
+@@ -509,7 +1233,13 @@ protected:
  	void propagateDebugName() override {}
  	MVKShaderLibraryCache* getShaderLibraryCache(MVKShaderModuleKey smKey);
  	void readData(const VkPipelineCacheCreateInfo* pCreateInfo);
@@ -29815,7 +30091,7 @@ index e385e9bd..28fcd12a 100644
  	MVKShaderLibrary* getShaderLibraryImpl(mvk::SPIRVToMSLConversionConfiguration* pContext,
  										   MVKShaderModule* shaderModule,
  										   MVKPipeline* pipeline,
-@@ -547,6 +1272,9 @@ public:
+@@ -547,6 +1277,9 @@ public:
  	 */
  	id<MTLRenderPipelineState> newMTLRenderPipelineState(MTLRenderPipelineDescriptor* mtlRPLDesc);
  
@@ -29825,7 +30101,7 @@ index e385e9bd..28fcd12a 100644
  
  #pragma mark Construction
  
-@@ -584,6 +1312,15 @@ public:
+@@ -584,6 +1317,15 @@ public:
  	 */
  	id<MTLComputePipelineState> newMTLComputePipelineState(MTLComputePipelineDescriptor* plDesc);
  
@@ -29841,7 +30117,7 @@ index e385e9bd..28fcd12a 100644
  
  #pragma mark Construction
  
-@@ -595,9 +1332,12 @@ public:
+@@ -595,9 +1337,12 @@ public:
  	~MVKComputePipelineCompiler() override;
  
  protected:
@@ -41905,7 +42181,7 @@ index 4c908669..7b18352c 100644
  }
  
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKSync.h b/MoltenVK/MoltenVK/GPUObjects/MVKSync.h
-index e357299e..d72c3f06 100644
+index e357299e..72acbc54 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKSync.h
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKSync.h
 @@ -19,9 +19,11 @@
@@ -42120,8 +42396,20 @@ index e357299e..d72c3f06 100644
  };
  
  
+@@ -509,7 +597,11 @@ public:
+ 	~MVKEventNative() override;
+ 
+ protected:
++	uint64_t getLatestValue();
++
+ 	id<MTLSharedEvent> _mtlEvent;
++	std::mutex _lock;
++	uint64_t _encodedValue;
+ };
+ 
+ 
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKSync.mm b/MoltenVK/MoltenVK/GPUObjects/MVKSync.mm
-index b15e6b8a..52e76a40 100644
+index b15e6b8a..bd1c7f17 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKSync.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKSync.mm
 @@ -81,6 +81,76 @@
@@ -42448,7 +42736,55 @@ index b15e6b8a..52e76a40 100644
  }
  
  
-@@ -379,12 +585,18 @@ VkResult mvkWaitForFences(MVKDevice* device,
+@@ -321,21 +527,32 @@
+ // Odd == set / Even == reset.
+ bool MVKEventNative::isSet() { return _mtlEvent.signaledValue & 1; }
+ 
++// The value that the event has once every operation encoded so far has run. Operations are encoded ahead of the GPU,
++// so they must build on each other, and not on the value that the GPU has got to. The event may also be exported.
++uint64_t MVKEventNative::getLatestValue() { return std::max(_encodedValue, (uint64_t)_mtlEvent.signaledValue); }
++
+ void MVKEventNative::signal(bool status) {
+-	if (isSet() != status) {
+-		_mtlEvent.signaledValue += 1;
+-	}
++	lock_guard<mutex> lock(_lock);
++	uint64_t value = getLatestValue();
++	if ((value & 1) != status) { value++; }
++	_encodedValue = value;
++	if (_mtlEvent.signaledValue < value) { _mtlEvent.signaledValue = value; }
+ }
+ 
+ void MVKEventNative::encodeSignal(id<MTLCommandBuffer> mtlCmdBuff, bool status) {
+-	if (isSet() != status) {
+-		[mtlCmdBuff encodeSignalEvent: _mtlEvent value: _mtlEvent.signaledValue + 1];
++	lock_guard<mutex> lock(_lock);
++	uint64_t value = getLatestValue();
++	if ((value & 1) != status) {
++		_encodedValue = value + 1;
++		[mtlCmdBuff encodeSignalEvent: _mtlEvent value: _encodedValue];
+ 	}
+ }
+ 
+ void MVKEventNative::encodeWait(id<MTLCommandBuffer> mtlCmdBuff) {
+-	if ( !isSet() ) {
+-		[mtlCmdBuff encodeWaitForEvent: _mtlEvent value: _mtlEvent.signaledValue + 1];
++	lock_guard<mutex> lock(_lock);
++	uint64_t value = getLatestValue() | 1;		// An event that is not set waits for whatever sets it next.
++	if (_mtlEvent.signaledValue < value) {
++		[mtlCmdBuff encodeWaitForEvent: _mtlEvent value: value];
+ 	}
+ }
+ 
+@@ -349,6 +566,7 @@
+ 	_mtlEvent = (pImportInfo
+ 				 ? [pImportInfo->mtlSharedEvent retain]
+ 				 : [getMTLDevice() newSharedEvent]);	//retained
++	_encodedValue = _mtlEvent.signaledValue;
+ }
+ 
+ MVKEventNative::~MVKEventNative() {
+@@ -379,12 +597,18 @@ VkResult mvkWaitForFences(MVKDevice* device,
  
  	VkResult rslt = VK_SUCCESS;
  	MVKFenceSitter fenceSitter(waitAll);
@@ -42469,7 +42805,7 @@ index b15e6b8a..52e76a40 100644
  	if (device->getConfigurationResult() != VK_SUCCESS) {
  		rslt = device->getConfigurationResult();
  	} else if ( !finished ) {
-@@ -395,6 +607,14 @@ VkResult mvkWaitForFences(MVKDevice* device,
+@@ -395,6 +619,14 @@ VkResult mvkWaitForFences(MVKDevice* device,
  		((MVKFence*)pFences[i])->removeSitter(&fenceSitter);
  	}
  
@@ -42484,7 +42820,7 @@ index b15e6b8a..52e76a40 100644
  	return rslt;
  }
  
-@@ -410,6 +630,38 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
+@@ -410,6 +642,38 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
  	VkResult rslt = VK_SUCCESS;
  	bool waitAny = mvkIsAnyFlagEnabled(pWaitInfo->flags, VK_SEMAPHORE_WAIT_ANY_BIT);
  	bool alreadySignaled = false;
@@ -42523,7 +42859,7 @@ index b15e6b8a..52e76a40 100644
  	MVKFenceSitter fenceSitter(!waitAny);
  
  	for (uint32_t i = 0; i < pWaitInfo->semaphoreCount; i++) {
-@@ -431,6 +683,15 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
+@@ -431,6 +695,15 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
  		((MVKTimelineSemaphore*)pWaitInfo->pSemaphores[i])->unregisterWait(&fenceSitter);
  	}
  
@@ -42539,7 +42875,7 @@ index b15e6b8a..52e76a40 100644
  	return rslt;
  }
  
-@@ -447,6 +708,8 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
+@@ -447,6 +720,8 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
  	MVKAssert( _startTime == 0, "%s compile occurred already in this instance. Instances of %s should only be used for a single compile activity.", _compilerType.c_str(), getClassName().c_str());
  
  	_startTime = getPerformanceTimestamp();
@@ -42548,7 +42884,7 @@ index b15e6b8a..52e76a40 100644
  
  	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ @autoreleasepool { block(); } });
  
-@@ -462,6 +725,13 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
+@@ -462,6 +737,13 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
  	}
  
  	if (_compileError) { handleError(); }
@@ -42562,7 +42898,7 @@ index b15e6b8a..52e76a40 100644
  
  	addPerformanceInterval(*_pPerformanceTracker, _startTime);
  }
-@@ -553,4 +823,3 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
+@@ -553,4 +835,3 @@ VkResult mvkWaitSemaphores(MVKDevice* device,
  	_operationResult = opResult;
  	_maxConcurrency = maxConCurr;
  }
@@ -57850,7 +58186,7 @@ index 6e58d48c..e57a8573 100644
  }
  #endif
 diff --git a/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp b/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
-index 7a6272ca..d3f94bb0 100644
+index 7a6272ca..8c026659 100644
 --- a/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
 +++ b/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
 @@ -17,10 +17,12 @@
@@ -57866,7 +58202,7 @@ index 7a6272ca..d3f94bb0 100644
  #include <fstream>
  
  using namespace mvk;
-@@ -28,6 +30,821 @@ using namespace std;
+@@ -28,6 +30,828 @@ using namespace std;
  using namespace spv;
  using namespace SPIRV_CROSS_NAMESPACE;
  
@@ -57991,6 +58327,7 @@ index 7a6272ca..d3f94bb0 100644
 +	uint usesIFB;
 +	ulong resourceHeapAddress;
 +	ulong samplerHeapAddress;
++	ulong atomic64LocksAddress;
 +};
 +
 +struct spvRayTracingState;
@@ -58135,6 +58472,12 @@ index 7a6272ca..d3f94bb0 100644
 +	ulong address = I == 0 ? state.dispatch->swizzleAddress : I == 1 ? state.dispatch->bufferSizeAddress :
 +		I == 2 ? state.dispatch->dynamicOffsetsAddress : state.dispatch->accelerationStructureAddressTableAddress;
 +	return reinterpret_cast<const device uint*>(address);
++}
++
++// The locks of 64-bit atomics (SPIRV-Cross's spvAtomic64()).
++template<typename S>
++static inline __attribute__((always_inline)) device uint* spvAtomic64LockTable(thread S& state) {
++	return reinterpret_cast<device uint*>(state.dispatch->atomic64LocksAddress);
 +}
 +
 +template<typename T>
@@ -58688,7 +59031,7 @@ index 7a6272ca..d3f94bb0 100644
  
  #pragma mark -
  #pragma mark SPIRVToMSLConversionConfiguration
-@@ -48,8 +865,15 @@ bool containsMatching(const vector<T>& vec, const T& val) {
+@@ -48,8 +872,15 @@ bool containsMatching(const vector<T>& vec, const T& val) {
  
  MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionOptions::matches(const SPIRVToMSLConversionOptions& other) const {
  	if (memcmp(&mslOptions, &other.mslOptions, sizeof(mslOptions)) != 0) { return false; }
@@ -58704,7 +59047,7 @@ index 7a6272ca..d3f94bb0 100644
  	if (tessPatchKind != other.tessPatchKind) { return false; }
  	if (numTessControlPoints != other.numTessControlPoints) { return false; }
  	if (shouldFlipVertexY != other.shouldFlipVertexY) { return false; }
-@@ -91,6 +915,25 @@ MVK_PUBLIC_SYMBOL SPIRVToMSLConversionOptions::SPIRVToMSLConversionOptions() {
+@@ -91,6 +922,25 @@ MVK_PUBLIC_SYMBOL SPIRVToMSLConversionOptions::SPIRVToMSLConversionOptions() {
  	mslOptions.pad_fragment_output_components = true;
  }
  
@@ -58730,7 +59073,7 @@ index 7a6272ca..d3f94bb0 100644
  MVK_PUBLIC_SYMBOL bool mvk::MSLShaderInterfaceVariable::matches(const mvk::MSLShaderInterfaceVariable& other) const {
  	if (memcmp(&shaderVar, &other.shaderVar, sizeof(shaderVar)) != 0) { return false; }
  	if (binding != other.binding) { return false; }
-@@ -123,6 +966,22 @@ MVK_PUBLIC_SYMBOL mvk::MSLResourceBinding::MSLResourceBinding() {
+@@ -123,6 +973,22 @@ MVK_PUBLIC_SYMBOL mvk::MSLResourceBinding::MSLResourceBinding() {
  	constExprSampler = SPIRV_CROSS_NAMESPACE::MSLConstexprSampler();
  }
  
@@ -58753,7 +59096,7 @@ index 7a6272ca..d3f94bb0 100644
  MVK_PUBLIC_SYMBOL bool mvk::DescriptorBinding::matches(const mvk::DescriptorBinding& other) const {
  	if (stage != other.stage) { return false; }
  	if (descriptorSet != other.descriptorSet) { return false; }
-@@ -190,7 +1049,12 @@ MVK_PUBLIC_SYMBOL void SPIRVToMSLConversionConfiguration::markAllInterfaceVarsAn
+@@ -190,7 +1056,12 @@ MVK_PUBLIC_SYMBOL void SPIRVToMSLConversionConfiguration::markAllInterfaceVarsAn
  // and shaderInputs and shaderOutputs are populated before each stage, so neither needs to be filtered by stage here.
  MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToMSLConversionConfiguration& other) const {
  
@@ -58767,7 +59110,7 @@ index 7a6272ca..d3f94bb0 100644
  
  	for (const auto& si : shaderInputs) {
  		if (si.outIsUsedByShader && !containsMatching(other.shaderInputs, si)) { return false; }
-@@ -210,6 +1074,10 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToM
+@@ -210,6 +1081,10 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToM
  		if (db.stage == options.entryPointStage &&
  			!containsMatching(other.dynamicBufferDescriptors, db)) { return false; }
  	}
@@ -58778,7 +59121,7 @@ index 7a6272ca..d3f94bb0 100644
  
  	for (const auto& db : other.dynamicBufferDescriptors) {
  		if (db.stage == options.entryPointStage &&
-@@ -219,6 +1087,9 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToM
+@@ -219,6 +1094,9 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToM
  	for (uint32_t dsIdx : discreteDescriptorSets) {
  		if ( !contains(other.discreteDescriptorSets, dsIdx)) { return false; }
  	}
@@ -58788,7 +59131,7 @@ index 7a6272ca..d3f94bb0 100644
  
  	for (uint32_t dsIdx : other.discreteDescriptorSets) {
  		if ( !contains(discreteDescriptorSets, dsIdx)) { return false; }
-@@ -228,30 +1099,38 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToM
+@@ -228,30 +1106,38 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConversionConfiguration::matches(const SPIRVToM
  }
  
  
@@ -58846,7 +59189,7 @@ index 7a6272ca..d3f94bb0 100644
  }
  
  
-@@ -288,7 +1167,12 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -288,7 +1174,12 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  		pMSLCompiler = new CompilerMSL(_spirv);
  
  		if (shaderConfig.options.hasEntryPoint()) {
@@ -58860,7 +59203,7 @@ index 7a6272ca..d3f94bb0 100644
  		}
  
  		// Set up tessellation parameters if needed.
-@@ -302,9 +1186,50 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -302,13 +1193,58 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  			}
  		}
  
@@ -58911,7 +59254,15 @@ index 7a6272ca..d3f94bb0 100644
  
  		auto scOpts = pMSLCompiler->get_common_options();
  		scOpts.vertex.flip_vert_y = shaderConfig.options.shouldFlipVertexY;
-@@ -325,12 +1250,32 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+ 		scOpts.vertex.fixup_clipspace = shaderConfig.options.shouldFixupClipSpace;
++		// A variable that is read before it is written has some value in SPIR-V, but is undefined behavior in MSL. The
++		// Metal compiler then takes the code that leads there as never run: a value that one lane sets and broadcasts
++		// made it run that lane's code on all of them.
++		scOpts.force_zero_initialized_variables = true;
+ 		pMSLCompiler->set_common_options(scOpts);
+ 
+ 		// Add shader inputs and outputs
+@@ -325,12 +1261,32 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  			auto& rbb = rb.resourceBinding;
  			if (rbb.stage == shaderConfig.options.entryPointStage) {
  				pMSLCompiler->add_msl_resource_binding(rbb);
@@ -58944,7 +59295,7 @@ index 7a6272ca..d3f94bb0 100644
  		// Add any descriptor sets that are not using Metal argument buffers.
  		// This only has an effect if SPIRVToMSLConversionConfiguration::options::mslOptions::argument_buffers is enabled.
  		for (uint32_t dsIdx : shaderConfig.discreteDescriptorSets) {
-@@ -346,7 +1291,14 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -346,7 +1302,14 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  				}
  			}
  		}
@@ -58959,7 +59310,7 @@ index 7a6272ca..d3f94bb0 100644
  
          if (shouldLogMSL) { logSource(conversionResult.resultLog, conversionResult.msl, "MSL", "Converted"); }
  
-@@ -371,13 +1323,25 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -371,13 +1334,25 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  	conversionResult.resultInfo.needsOutputBuffer = pMSLCompiler && pMSLCompiler->needs_output_buffer();
  	conversionResult.resultInfo.needsPatchOutputBuffer = pMSLCompiler && pMSLCompiler->needs_patch_output_buffer();
  	conversionResult.resultInfo.needsBufferSizeBuffer = pMSLCompiler && pMSLCompiler->needs_buffer_size_buffer();
@@ -58985,7 +59336,7 @@ index 7a6272ca..d3f94bb0 100644
  
  	// When using Metal argument buffers, if the shader is provided with dynamic buffer offsets,
  	// then it needs a buffer to hold these dynamic offsets.
-@@ -390,29 +1354,31 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+@@ -390,29 +1365,31 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
  		}
  	}
  
@@ -59040,7 +59391,7 @@ index 7a6272ca..d3f94bb0 100644
  
      // To check GLSL conversion
      if (shouldLogGLSL) {
-@@ -513,7 +1479,9 @@ void SPIRVToMSLConverter::logSource(string& log, string& src, const char* srcLan
+@@ -513,7 +1490,9 @@ void SPIRVToMSLConverter::logSource(string& log, string& src, const char* srcLan
  // Although LocalSizeId is the modern mechanism, the Builtin takes precedence if it is present.
  static void getWorkgroupSize(Compiler* pCompiler, SPIREntryPoint& spvEP, uint32_t& x, uint32_t& y, uint32_t& z) {
  	auto& wgSz = spvEP.workgroup_size;
@@ -59051,7 +59402,7 @@ index 7a6272ca..d3f94bb0 100644
  		x = wgSz.id_x ? pCompiler->get_constant(wgSz.id_x).scalar() : 0;
  		y = wgSz.id_y ? pCompiler->get_constant(wgSz.id_y).scalar() : 0;
  		z = wgSz.id_z ? pCompiler->get_constant(wgSz.id_z).scalar() : 0;
-@@ -541,7 +1509,7 @@ void SPIRVToMSLConverter::populateEntryPoint(CompilerMSL* pMSLCompiler,
+@@ -541,7 +1520,7 @@ void SPIRVToMSLConverter::populateEntryPoint(CompilerMSL* pMSLCompiler,
  
  	SPIREntryPoint spvEP;
  	if (options.hasEntryPoint()) {
@@ -59060,7 +59411,7 @@ index 7a6272ca..d3f94bb0 100644
  	} else {
  		const auto& entryPoints = pMSLCompiler->get_entry_points_and_stages();
  		if ( !entryPoints.empty() ) {
-@@ -558,6 +1526,11 @@ void SPIRVToMSLConverter::populateEntryPoint(CompilerMSL* pMSLCompiler,
+@@ -558,6 +1537,11 @@ void SPIRVToMSLConverter::populateEntryPoint(CompilerMSL* pMSLCompiler,
  
  	SpecializationConstant widthSC, heightSC, depthSC;
  	pMSLCompiler->get_work_group_size_specialization_constants(widthSC, heightSC, depthSC);
@@ -59072,7 +59423,7 @@ index 7a6272ca..d3f94bb0 100644
  
  	auto& wgSize = entryPoint.workgroupSize;
  	populateWorkgroupDimension(wgSize.width,  x, widthSC);
-@@ -574,6 +1547,12 @@ bool SPIRVToMSLConverter::usesPhysicalStorageBufferAddressesCapability(Compiler*
+@@ -574,6 +1558,12 @@ bool SPIRVToMSLConverter::usesPhysicalStorageBufferAddressesCapability(Compiler*
  			}
  		}
  	}

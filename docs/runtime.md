@@ -39,6 +39,23 @@ that DXGI shows an NVIDIA GPU: uncomment the `dxgi.customVendorId = 10de` lines 
 Ray Reconstruction and Frame Generation need the game to ship `nvngx_dlssd.dll` and `nvngx_dlssg.dll`, as on Windows.
 Frame Generation needs macOS 27.
 
+Vulkan programs get Super Resolution and Ray Reconstruction with `METALSHARP_VULKAN_DLSS=1`, which is how RTX Remix
+(Vulkan on ARM64 and x86_64) uses them. Wine then loads the NGX core when the program makes its Vulkan instance, and
+`MetalSharpRegisterVulkanNGX` in it writes the registry values and the certificate that NVIDIA's NGX library looks for.
+Frame Generation and Neural Rendering are reported as unavailable.
+
+Remix's sparse rendering (`RTX_SPARSE_RENDERING_ENABLE=1`) traces part of the pixels and leaves the rest to Ray
+Reconstruction. MetalFX's denoiser loses the light of so few samples, so MoltenVK first spreads it over the pixels of
+the same surface and over the last frames. At 45% of the pixels, Portal with RTX's own setting, frames take about 12%
+less time in a room seen through glass, and what is behind glass smears where the picture moves; at 10% all of the
+picture is grainy. Some games turn it on in their `rtx.conf`: `RTX_SPARSE_RENDERING_ENABLE=0` turns it off over that.
+Remix's Super Resolution needs NVIDIA extensions that MoltenVK does not have: with DLSS chosen and Ray Reconstruction
+off, Remix renders at full resolution, so pick TAA-U there.
+
+`METALSHARP_DLSS_SCALE=ultra_performance` (or a share of the output's width, 0.25 to 1) has the game render at that
+scale whatever DLSS mode it picks. Remix's Auto mode renders 1080p at 960x540; at 640x360 the room behind glass took
+17 ms a frame instead of 33 on an M6, a little softer.
+
 ### MetalFX switches
 
 MetalFX's temporal scaler is made without stopping the queue.
@@ -46,6 +63,7 @@ MetalFX's temporal scaler is made without stopping the queue.
 | Variable | Effect |
 | --- | --- |
 | `MVK_CONFIG_METALFX_SYNCHRONOUS_INIT=1` | Wait for MetalFX's temporal scaler to be made. |
+| `METALSHARP_VULKAN_DLSS=1` | Offer DLSS Super Resolution and Ray Reconstruction to Vulkan programs. |
 | `MVK_CONFIG_METALFX_OUTPUT_MOTION=1` | Let MetalFX take output-resolution motion vectors itself (macOS 27), instead of a downscale pass. |
 
 ## Pipeline compilation
@@ -393,6 +411,19 @@ Metal has no execution reordering, so `rayTracingInvocationReorderReorderingHint
 into one runs the any-hit and intersection shaders. Executing it runs the closest-hit or miss shader. A hit object can
 also be recorded from a ray query or made as a miss. Motion blur variants are not supported, since MoltenVK has no
 motion blur.
+
+### 64-bit atomics in ray tracing shaders
+
+Every ray tracing stage can use 64-bit atomics on buffers, as the radiance cache (SHaRC) in RTX Remix does. They go
+through the lock table the other stages use, whose address is in each dispatch's record (`tests/vk/rtatomic64.c`).
+
+### Variables read before they are written
+
+In SPIR-V such a variable has some value. In MSL reading it is undefined behavior, and Metal's compiler then takes the
+code that leads there as never run. NVIDIA's texture decompressor (RTX IO, in RTX Remix games) has one lane take a turn
+and broadcast it from a variable the other lanes leave unset: every lane ran that one lane's code, and the decompressor
+never ended. Shader variables therefore start at zero, except arrays of more than 16 elements
+(`tests/vk/undefbroadcast.c`).
 
 ### Descriptor heaps
 

@@ -1,3 +1,5 @@
+5de770d4 MSL: variables start at zero on request, and plain loads from old-style storage buffers
+b3061511 MSL: 64-bit atomics in ray tracing stages, and composites with packed array members
 eac0d2a3 MSL: rays of no length, arrays of hit objects
 3459d35c MSL: ray queries in geometry shaders, and idle threads that fill the SIMD-groups of mesh functions with ray queries
 53f1c59f MSL: cooperative vectors and subgroups in geometry shaders

@@ -1,0 +1,42 @@
+#version 460
+// 64-bit atomics in every stage of a ray tracing pipeline (see rtatomic64.c for what each launch should give).
+#extension GL_EXT_ray_tracing : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_shader_atomic_int64 : require
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;
+layout(std430, set = 0, binding = 1) buffer Counters { uint64_t counters[4]; uint inserted; uint wrong; };
+layout(std430, set = 0, binding = 2) buffer Seen { uint seen[]; };
+layout(std430, set = 0, binding = 3) buffer Table { uint64_t table[]; };
+// The vec3 array is packed in Metal, and the struct has no explicit layout.
+struct Inner { uint index[2]; vec3 weight[2]; uint count; };
+struct Payload { vec3 origin; Inner inner; };
+layout(location = 0) rayPayloadEXT Payload p;
+
+const uint64_t STEP = 0x100000001ul;
+
+uint take(uint which) { return uint(atomicAdd(counters[which], STEP)); }
+
+void main()
+{
+    uint id = gl_LaunchIDEXT.y * gl_LaunchSizeEXT.x + gl_LaunchIDEXT.x;
+    atomicAdd(seen[take(0)], 1u);
+
+    // Each key goes into the hash table once, whichever of its launches comes first.
+    uint64_t key = (uint64_t(id / 4u + 1u) << 33) | 1ul;
+    uint slot = (id / 4u * 2654435761u) & 8191u;
+    for (uint i = 0u; i < 8192u; i++)
+    {
+        uint64_t old = atomicCompSwap(table[(slot + i) & 8191u], 0ul, key);
+        if (old == 0ul) atomicAdd(inserted, 1u);
+        if (old == 0ul || old == key) break;
+    }
+
+    Inner inner = Inner(uint[2](id, id + 1u), vec3[2](vec3(id), vec3(1, 2, 3)), 2u);
+    p = Payload(vec3(7.0), inner);
+    traceRayEXT(tlas, gl_RayFlagsNoneEXT, 0xffu, 0u, 1u, 0u, vec3((id & 1u) == 0u ? 0.0 : 20.0, 0.1, 0.0), 0.1, vec3(0, 0, 1), 100.0, 0);
+    float sum = float(id) + ((id & 1u) == 0u ? 100.0 : 200.0);
+    if (p.inner.index[0] != id + 1u || p.inner.index[1] != id || p.inner.weight[0] != vec3(1, 2, 3) ||
+        p.inner.weight[1] != vec3(sum) || p.inner.count != 3u || p.origin != vec3(7.0))
+        atomicAdd(wrong, 1u);
+}
