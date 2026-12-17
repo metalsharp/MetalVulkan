@@ -1,7 +1,8 @@
 /* GPU test: MetalFX's denoised scaler (VkMetalFXScaleInfoMVK) with a sparse color image, as RTX Remix's sparse
  * rendering gives DLSS Ray Reconstruction: only some pixels are sampled each frame, those with the light of the rest
  * too. MetalFX alone takes them for fireflies and the picture goes dark; with VK_METALFX_SCALE_SPARSE_COLOR_BIT_MVK
- * it has to keep its brightness, whatever share is sampled, and the textures' detail. */
+ * it has to keep its brightness, whatever share is sampled, and the textures' detail. A rare sample hundreds of times
+ * or thousands of times as bright as the rest, or infinitely, as path tracers have, must not leave a spot (Portal with RTX was full of them). */
 #include "vkcommon.h"
 #include <math.h>
 #include <string.h>
@@ -46,8 +47,9 @@ static void barrier(VkCommandBuffer cb, const void *next)
     vkCmdPipelineBarrier2(cb, &di);
 }
 
-/* The mean brightness of each texture's half of the output after FRAMES frames with that share of pixels sampled. */
-static void run(struct vkctx *c, uint64_t scaler, float share, uint32_t flags, float mean[2])
+/* The mean brightness of each texture's half of the output after FRAMES frames with that share of pixels sampled, one in
+ * 5000 of the samples that many times as bright; returns the share of pixels 1.5 times as bright as they should be. */
+static float run(struct vkctx *c, uint64_t scaler, float share, uint32_t bright, uint32_t flags, float mean[2])
 {
     VkImage img[IMAGES]; struct vkbuf buf[IMAGES];
     VkDeviceSize size[IMAGES];
@@ -75,6 +77,7 @@ static void run(struct vkctx *c, uint64_t scaler, float share, uint32_t flags, f
         {
             seed = seed * 1664525u + 1013904223u;
             float light = (float)(seed >> 8) / 16777216.f < share ? 1 / share : 0;
+            if (light > 0 && bright) { seed = seed * 1664525u + 1013904223u; if ((seed >> 8) % 5000 == 0) light *= bright; }
             for (int k = 0; k < 3; k++) ((uint16_t *)buf[COLOR].map)[i * 4 + k] = half(light * albedo(i % W));
         }
         VkCommandBuffer cb = vkctx_begin(c);
@@ -110,11 +113,16 @@ static void run(struct vkctx *c, uint64_t scaler, float share, uint32_t flags, f
     }
     double sum[2] = { 0, 0 }; const uint16_t *px = buf[OUTPUT].map;
     const uint32_t edge = 40;   /* away from the borders and the seam between the textures */
-    uint32_t n = 0;
+    uint32_t n = 0, spots = 0;
     for (uint32_t y = edge; y < H * 2 - edge; y++)
         for (uint32_t x = edge; x < W - edge; x++, n++)
-            for (int k = 0; k < 2; k++) sum[k] += unhalf(px[(y * W * 2 + x + k * W) * 4 + 1]);
+            for (int k = 0; k < 2; k++) 
+            {
+                float v = unhalf(px[(y * W * 2 + x + k * W) * 4 + 1]);
+                sum[k] += v; spots += v > albedo(k * W / 2) * 1.5f;
+            }
     for (int k = 0; k < 2; k++) mean[k] = (float)(sum[k] / n);
+    return (float)spots / (2 * n);
 }
 
 int main(void)
@@ -135,15 +143,25 @@ int main(void)
     for (int i = 0; i < 3; i++)
     {
         float got[2];
-        run(&c, 100 + i, shares[i], VK_METALFX_SCALE_SPARSE_COLOR_BIT_MVK, got);
+        run(&c, 100 + i, shares[i], 0, VK_METALFX_SCALE_SPARSE_COLOR_BIT_MVK, got);
         printf("  %3.0f%% of the pixels: %.3f and %.3f\n", shares[i] * 100, got[0], got[1]);
         if (!i) { want[0] = albedo(0); want[1] = albedo(W - 1); }
         for (int k = 0; k < 2; k++)
             if (!(fabsf(got[k] - want[k]) <= want[k] * 0.1f)) { printf("  expected %.3f\n", want[k]); failures++; }
     }
+    static const uint32_t bright[] = { 300, 5000, 50000 };   /* the last is past what the color image holds */
+    for (int i = 0; i < 3; i++)
+    {
+        float got[2], spots = run(&c, 300 + i, 0.35f, bright[i], VK_METALFX_SCALE_SPARSE_COLOR_BIT_MVK, got);
+        printf("  rare samples %u times as bright: %.3f and %.3f, spots on %.3f%% of the picture\n", bright[i], got[0], got[1], spots * 100);
+        if (!(spots < 0.0005f) || !(fabsf(got[0] - want[0]) <= want[0] * 0.1f) || !(fabsf(got[1] - want[1]) <= want[1] * 0.1f))
+        {
+            printf("  expected %.3f and %.3f, and spots under 0.05%%\n", want[0], want[1]); failures++;
+        }
+    }
     if (getenv("METALFXSPARSE_PLAIN"))
     {
-        float got[2]; run(&c, 200, 0.1f, 0, got); printf("  10%% without the flag: %.3f and %.3f\n", got[0], got[1]);
+        float got[2]; run(&c, 200, 0.1f, 0, 0, got); printf("  10%% without the flag: %.3f and %.3f\n", got[0], got[1]);
     }
     printf("%s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
     return failures ? 1 : 0;

@@ -1,4 +1,4 @@
-25d33f5e MetalFX: sparse color images for the denoised scaler
+3cc50316 MetalFX: no spots from rare bright samples in sparse color
 96d6915c Events that build on each other, and shader variables that start at zero
 bd06ad95 Ray tracing pipelines: 64-bit atomics in every stage
 134134ed Add VK_KHR_external_memory_fd and VK_KHR_external_semaphore_fd, and Metal queues of its own for each VkDevice

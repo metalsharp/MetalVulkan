@@ -14502,7 +14502,7 @@ index d7fa57c3..85afc7f1 100644
 +	_mtlTraceRaysIndirectConvertComputePipelineState = nil;
  }
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h b/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h
-index 9a72cc2a..03e13e07 100644
+index 9a72cc2a..5c1ce24c 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h
 +++ b/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h
 @@ -108,12 +108,446 @@ kernel void cmdCopyBufferBytes(device uint8_t* src [[ buffer(0) ]],
@@ -15178,7 +15178,7 @@ index 9a72cc2a..03e13e07 100644
  typedef struct alignas(8) {
  	uint32_t count;
  	uint32_t countHigh;
-@@ -503,21 +1062,649 @@ kernel void cmdCopyQueryPoolResultsToBuffer(const device VisibilityBuffer* src [
+@@ -503,21 +1062,658 @@ kernel void cmdCopyQueryPoolResultsToBuffer(const device VisibilityBuffer* src [
                                              constant uint& numQueries [[buffer(3)]],
                                              constant uint& flags [[buffer(4)]],
                                              constant QueryStatus* availability [[buffer(5)]],
@@ -15699,7 +15699,9 @@ index 9a72cc2a..03e13e07 100644
 +	const int2 last = int2(filled.get_width(), filled.get_height()) - 1;
 +	const int2 at = int2(pos);
 +	if (any(at > last)) { return; }
-+	const float4 own = color.read(pos);
++	// A sample too bright for the image's format reads as infinity, which would spread.
++	#define FILL_COLOR(p) (clamp(color.read(p), 0.0, 65504.0))
++	const float4 own = FILL_COLOR(pos);
 +	const float3 luma = float3(0.2126, 0.7152, 0.0722);
 +
 +	// Distance is in proportion to 1 / d, and d of a flat surface changes evenly across the screen.
@@ -15708,22 +15710,29 @@ index 9a72cc2a..03e13e07 100644
 +	const float d = FILL_DEPTH(at);
 +	nextDepth.write(float4(d), pos);
 +
-+	// The share of missing pixels nearby: those far darker than the mean.
++	// The share of missing pixels nearby: those far darker than the mean. The brightest is left out of it: a rare
++	// sample thousands of times as bright as the others would make them all look missing, and leave a square spot.
 +	float lum[25];
 +	float sum = 0.0;
++	float brightest = 0.0;
 +	for (int i = 0; i < 25; i++) {
-+		lum[i] = min(dot(color.read(uint2(clamp(at + int2(i % 5, i / 5) - 2, 0, last))).rgb, luma), 1000.0);
++		lum[i] = min(dot(FILL_COLOR(uint2(clamp(at + int2(i % 5, i / 5) - 2, 0, last))).rgb, luma), 1000.0);
 +		sum += lum[i];
++		brightest = max(brightest, lum[i]);
 +	}
++	if (sum > brightest) { sum -= brightest; }
 +	const float dark = sum / 25.0 * 0.05;
 +	int missing = 0;
 +	for (int i = 0; i < 25; i++) { missing += lum[i] <= dark; }
 +	const float share = float(missing) / 25.0;
 +	const float blend = smoothstep(0.1, 0.3, share);
 +	const float3 albedo = FILL_ALBEDO(pos);
++	// The light of the samples around here, as bright as they may be where there are no frames before to tell.
++	const float around = sum / max(24.0 - float(missing), 1.0) / max(dot(albedo, luma), 0.02) * 3.0 + 1e-4;
 +	if (blend <= 0.0) {
++		const float3 e = own.rgb / albedo;
 +		filled.write(own, pos);
-+		nextLight.write(float4(own.rgb / albedo, 1.0), pos);
++		nextLight.write(float4(e * min(1.0, around / max(dot(e, luma), 1e-6)), 1.0), pos);
 +		return;
 +	}
 +
@@ -15756,8 +15765,7 @@ index 9a72cc2a..03e13e07 100644
 +	// not leave a spot.
 +	const int radius = history.a >= 12.0 ? 2 : (history.a >= 4.0 ? 4 : 7);
 +	const float falloff = 1.0 / float(radius * radius + 1);
-+	const float likely = history.a >= 4.0 ? (dot(history.rgb, luma) / max(1.0 - share, 0.04) + 1e-4) * 8.0
-+	                                           : sum / max(25.0 - float(missing), 1.0) / max(dot(albedo, luma), 0.02) * 3.0 + 1e-4;
++	const float likely = history.a >= 4.0 ? (dot(history.rgb, luma) / max(1.0 - share, 0.04) + 1e-4) * 8.0 : around;
 +	const float3 n = normals.read(pos).xyz;
 +	float3 light = 0.0;
 +	float total = 0.0;
@@ -15770,7 +15778,7 @@ index 9a72cc2a..03e13e07 100644
 +			const float bend = saturate(dot(normals.read(q).xyz, n));
 +			const float bend4 = bend * bend * bend * bend;
 +			const float w = exp(-float(x * x + y * y) * falloff - off / near) * bend4 * bend4;
-+			const float3 sampled = color.read(q).rgb;
++			const float3 sampled = FILL_COLOR(q).rgb;
 +			if (any(sampled > 0.0)) {
 +				const float3 e = sampled / FILL_ALBEDO(q);
 +				light += e * min(1.0, likely / max(dot(e, luma), 1e-6)) * w;
@@ -15786,6 +15794,7 @@ index 9a72cc2a..03e13e07 100644
 +	nextLight.write(float4(held, frames), pos);
 +	filled.write(float4(mix(own.rgb, held * albedo, blend), own.a), pos);
 +	#undef FILL_DEPTH
++	#undef FILL_COLOR
 +	#undef FILL_ALBEDO
 +}
 +
@@ -15834,7 +15843,7 @@ index 9a72cc2a..03e13e07 100644
  }
  
  kernel void accumulateOcclusionQueryResults(uint pos [[thread_position_in_grid]],
-@@ -547,4 +1734,272 @@ kernel void convertUint8IndicesRaw(device uint8_t* src [[ buffer(0) ]],
+@@ -547,4 +1743,272 @@ kernel void convertUint8IndicesRaw(device uint8_t* src [[ buffer(0) ]],
  	uint8_t idx = src[pos];
  	dst[pos] = idx;
  }

@@ -46,9 +46,15 @@ Frame Generation and Neural Rendering are reported as unavailable.
 
 Remix's sparse rendering (`RTX_SPARSE_RENDERING_ENABLE=1`) traces part of the pixels and leaves the rest to Ray
 Reconstruction. MetalFX's denoiser loses the light of so few samples, so MoltenVK first spreads it over the pixels of
-the same surface and over the last frames. At 35% of the pixels, Remix's own choice on its Low preset, frames take 7 to
-10% less time and surfaces that just came into view show grain; at 10% all of the picture is grainy. Remix's Super Resolution needs NVIDIA extensions that MoltenVK does
-not have: with DLSS chosen and Ray Reconstruction off, Remix renders at full resolution, so pick TAA-U there.
+the same surface and over the last frames. At 45% of the pixels, Portal with RTX's own setting, frames take about 12%
+less time in a room seen through glass, and what is behind glass smears where the picture moves; at 10% all of the
+picture is grainy. Some games turn it on in their `rtx.conf`: `RTX_SPARSE_RENDERING_ENABLE=0` turns it off over that.
+Remix's Super Resolution needs NVIDIA extensions that MoltenVK does not have: with DLSS chosen and Ray Reconstruction
+off, Remix renders at full resolution, so pick TAA-U there.
+
+`METALSHARP_DLSS_SCALE=ultra_performance` (or a share of the output's width, 0.25 to 1) has the game render at that
+scale whatever DLSS mode it picks. Remix's Auto mode renders 1080p at 960x540; at 640x360 the room behind glass took
+17 ms a frame instead of 33 on an M6, a little softer.
 
 ### MetalFX switches
 
