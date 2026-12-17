@@ -1,7 +1,9 @@
 // VKD3D-Proton-MacOS's NGX core: DLSS Super Resolution on MetalFX's temporal scaler, DLSS Ray Reconstruction on its
 // denoised scaler and DLSS Frame Generation on its frame interpolator, recorded in VKD3D-Proton's command lists
 // (ID3D12GraphicsCommandListMetalFX) and, for
-// Super Resolution in D3D11, DXVK's contexts (ID3D11VkMetalFXContext), which MoltenVK runs. NVIDIA's NGX library loads it as its core (nvngx.dll) where the NVIDIA driver's registry values name it.
+// Super Resolution in D3D11, DXVK's contexts (ID3D11VkMetalFXContext), which MoltenVK runs. In Vulkan (RTX Remix),
+// Super Resolution and Ray Reconstruction are recorded in the application's command buffers (ngx_vulkan.hpp).
+// NVIDIA's NGX library loads it as its core (nvngx.dll) where the NVIDIA driver's registry values name it.
 //
 // From Mullion's NGX core (src/nvngx, LGPL-2.1), with VKD3D-Proton's interface in place of Mullion's.
 //
@@ -30,6 +32,7 @@ extern "C" {
 #include "vkd3d_metalfx.h"
 }
 #include "d3d11_metalfx_interface.h"
+#include "ngx_vulkan.hpp"
 
 namespace ngx {
 
@@ -63,6 +66,8 @@ struct DLSSFeature : CommonFeature {
   // the MetalFX scaler the command list (D3D12) or context (D3D11) made for it
   ID3D12MetalFXScaler *scaler = nullptr;
   ID3D11VkMetalFXScaler *scaler11 = nullptr;
+  // in Vulkan, MoltenVK's, by its id
+  uint64_t scaler_vulkan = 0;
 };
 
 // DLSS Ray Reconstruction, on MetalFX's denoised scaler
@@ -357,11 +362,11 @@ static ParametersImpl *CapabilityParameters(bool d3d12) {
 }
 
 static NVNGX_RESULT FeatureRequirements(const NVNGX_FeatureDiscoveryInfo *discovery, NVNGX_FeatureRequirement *requirement,
-                                        bool d3d12) {
+                                        bool d3d12, bool vulkan = false) {
   if (!requirement || !discovery)
     return NVNGX_RESULT_INVALID_PARAMETER;
   if (discovery->FeatureID == NVNGX_FEATURE_SUPERSAMPLING ||
-      (d3d12 && discovery->FeatureID == NVNGX_FEATURE_RAYRECONSTRUCTION &&
+      ((d3d12 || vulkan) && discovery->FeatureID == NVNGX_FEATURE_RAYRECONSTRUCTION &&
        HasFeatureLibrary(L"nvngx_dlssd.dll", discovery->FeatureInfo)) ||
       (d3d12 && discovery->FeatureID == NVNGX_FEATURE_FRAMEGENERATION &&
        HasFeatureLibrary(L"nvngx_dlssg.dll", discovery->FeatureInfo))) {
@@ -865,11 +870,276 @@ NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_D3D11_ReleaseFeature(unsigned int *handle) {
   return NVNGX_RESULT_OK;
 }
 
-// only in the programs DXVK's DXGI shows an NVIDIA GPU
+// Vulkan (RTX Remix's): Super Resolution and Ray Reconstruction
+
+// NGX's own result codes (NVSDK_NGX_Result_FAIL_*), a digit longer than NVNGX_RESULT's, which no caller takes as failures
+#define NVNGX_VULKAN_FAIL NVNGX_RESULT(0xbad00000u)
+#define NVNGX_VULKAN_FEATURE_NOT_SUPPORTED NVNGX_RESULT(0xbad00001u)
+#define NVNGX_VULKAN_INVALID_PARAMETER NVNGX_RESULT(0xbad00005u)
+
+static NVNGX_RESULT InitVulkanCore(VkInstance instance, VkPhysicalDevice physical_device, VkDevice device,
+                                   const void *feature_info, PFN_vkGetInstanceProcAddr get_instance = nullptr,
+                                   PFN_vkGetDeviceProcAddr get_device = nullptr) {
+  RememberLibraryPaths(feature_info);
+  InitVulkan(instance, physical_device, device, get_instance, get_device);
+  return CurrentVulkanDevice().temporal ? NVNGX_RESULT_OK : NVNGX_VULKAN_FEATURE_NOT_SUPPORTED;
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_Init(unsigned long long id, const wchar_t *path, VkInstance instance,
+                                                VkPhysicalDevice physical_device, VkDevice device,
+                                                const void *feature_info, unsigned int sdk_version) {
+  return InitVulkanCore(instance, physical_device, device, feature_info);
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_Init_Ext(unsigned long long id, const wchar_t *path, VkInstance instance,
+                                                    VkPhysicalDevice physical_device, VkDevice device,
+                                                    unsigned int sdk_version, const void *feature_info) {
+  return InitVulkanCore(instance, physical_device, device, nullptr);
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_Init_Ext2(unsigned long long id, const wchar_t *path, VkInstance instance,
+                                                     VkPhysicalDevice physical_device, VkDevice device,
+                                                     PFN_vkGetInstanceProcAddr get_instance,
+                                                     PFN_vkGetDeviceProcAddr get_device, unsigned int sdk_version,
+                                                     const void *feature_info) {
+  return InitVulkanCore(instance, physical_device, device, nullptr, get_instance, get_device);
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_Init_ProjectID(const char *project, unsigned int engine_type,
+                                                          const char *engine_version, const wchar_t *path,
+                                                          VkInstance instance, VkPhysicalDevice physical_device,
+                                                          VkDevice device, unsigned int sdk_version,
+                                                          const void *feature_info) {
+  return InitVulkanCore(instance, physical_device, device, nullptr);
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_Shutdown() {
+  return NVNGX_RESULT_OK;
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_Shutdown1(VkDevice device) {
+  return NVNGX_RESULT_OK;
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_GetScratchBufferSize(unsigned int feature, const NVNGXParameter *params,
+                                                                size_t *out_size) {
+  if (out_size)
+    *out_size = 0;
+  return NVNGX_RESULT_OK;
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_AllocateParameters(NVNGXParameter **out_params) {
+  *out_params = new ParametersImpl();
+  return NVNGX_RESULT_OK;
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_DestroyParameters(NVNGXParameter *params) {
+  delete static_cast<ParametersImpl *>(params);
+  return NVNGX_RESULT_OK;
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_GetCapabilityParameters(NVNGXParameter **out_params) {
+  auto params = CapabilityParameters(false);
+  if (!CurrentVulkanDevice().denoised)
+    params->Set("SuperSamplingDenoising.Available", 0u);
+  *out_params = params;
+  return NVNGX_RESULT_OK;
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_GetParameters(NVNGXParameter **out_params) {
+  return NVSDK_NGX_VULKAN_GetCapabilityParameters(out_params);
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_GetFeatureRequirements(VkInstance instance, VkPhysicalDevice physical_device,
+                                                                  const NVNGX_FeatureDiscoveryInfo *discovery_info,
+                                                                  NVNGX_FeatureRequirement *requirement) {
+  return NVNGX_FAILED(FeatureRequirements(discovery_info, requirement, false, true)) ? NVNGX_VULKAN_FEATURE_NOT_SUPPORTED
+                                                                                      : NVNGX_RESULT_OK;
+}
+
+// it needs no Vulkan extension
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_GetFeatureInstanceExtensionRequirements(
+    const NVNGX_FeatureDiscoveryInfo *discovery_info, uint32_t *count, VkExtensionProperties **properties) {
+  if (!count)
+    return NVNGX_VULKAN_INVALID_PARAMETER;
+  *count = 0;
+  return NVNGX_RESULT_OK;
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_GetFeatureDeviceExtensionRequirements(
+    VkInstance instance, VkPhysicalDevice physical_device, const NVNGX_FeatureDiscoveryInfo *discovery_info,
+    uint32_t *count, VkExtensionProperties **properties) {
+  if (!count)
+    return NVNGX_VULKAN_INVALID_PARAMETER;
+  *count = 0;
+  return NVNGX_RESULT_OK;
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_CreateFeature1(VkDevice device, VkCommandBuffer commands,
+                                                          unsigned int feature, NVNGXParameter *params,
+                                                          unsigned int **out_handle) {
+  auto parameters = static_cast<ParametersImpl *>(params);
+  if (!out_handle || !parameters)
+    return NVNGX_VULKAN_INVALID_PARAMETER;
+  VulkanDevice vulkan = CurrentVulkanDevice();
+  if (feature == NVNGX_FEATURE_SUPERSAMPLING && vulkan.temporal) {
+    auto dlss = std::make_unique<DLSSFeature>();
+    dlss->feature = NVNGX_FEATURE_SUPERSAMPLING;
+    if (NVNGX_FAILED(ReadCreate(parameters, *dlss)))
+      return NVNGX_VULKAN_INVALID_PARAMETER;
+    dlss->scaler_vulkan = NewVulkanScaler();
+    lane::log("info", "Vulkan Super Resolution %ux%u to %ux%u on MetalFX's temporal scaler", dlss->width, dlss->height,
+              dlss->target_width, dlss->target_height);
+    *out_handle = &dlss.release()->handle;
+    return NVNGX_RESULT_OK;
+  }
+  if (feature == NVNGX_FEATURE_RAYRECONSTRUCTION && vulkan.denoised && HasFeatureLibrary(L"nvngx_dlssd.dll")) {
+    auto dlssd = std::make_unique<DLSSDFeature>();
+    dlssd->feature = NVNGX_FEATURE_RAYRECONSTRUCTION;
+    if (NVNGX_FAILED(ReadCreate(parameters, *dlssd)))
+      return NVNGX_VULKAN_INVALID_PARAMETER;
+    dlssd->roughness_mode = GetOr(parameters, NVNGX_Parameter_DLSS_Roughness_Mode, 0u);
+    dlssd->hw_depth = GetOr(parameters, NVNGX_Parameter_Use_HW_Depth, 1u);
+    if (!dlssd->hw_depth)
+      lane::log("warn", "Ray Reconstruction with linear depth, which MetalFX reads as device depth");
+    dlssd->scaler_vulkan = NewVulkanScaler();
+    lane::log("info", "Vulkan Ray Reconstruction %ux%u to %ux%u on MetalFX's denoised scaler", dlssd->width,
+              dlssd->height, dlssd->target_width, dlssd->target_height);
+    *out_handle = &dlssd.release()->handle;
+    return NVNGX_RESULT_OK;
+  }
+  lane::log("err", "Vulkan CreateFeature: feature %u is not supported", feature);
+  return NVNGX_VULKAN_FEATURE_NOT_SUPPORTED;
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_CreateFeature(VkCommandBuffer commands, unsigned int feature,
+                                                         NVNGXParameter *params, unsigned int **out_handle) {
+  return NVSDK_NGX_VULKAN_CreateFeature1(VK_NULL_HANDLE, commands, feature, params, out_handle);
+}
+
+static const void *GetVulkanResource(const ParametersImpl *params, const char *name, const char *alternative = nullptr) {
+  void *resource = nullptr;
+  if ((NVNGX_FAILED(params->Get(name, &resource)) || !resource) && alternative)
+    params->Get(alternative, &resource);
+  return resource;
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_EvaluateFeature(VkCommandBuffer commands, const unsigned int *handle,
+                                                           const NVNGXParameter *params, void *callback) {
+  auto parameters = static_cast<const ParametersImpl *>(params);
+  auto common = static_cast<CommonFeature *>((void *)handle);
+  if (!commands || !handle || !parameters ||
+      (common->feature != NVNGX_FEATURE_SUPERSAMPLING && common->feature != NVNGX_FEATURE_RAYRECONSTRUCTION))
+    return NVNGX_VULKAN_INVALID_PARAMETER;
+  auto dlss = static_cast<DLSSFeature *>(common);
+  bool denoised = common->feature == NVNGX_FEATURE_RAYRECONSTRUCTION;
+
+  VkMetalFXScaleInfoMVK info = {VK_STRUCTURE_TYPE_METALFX_SCALE_INFO_MVK};
+  VkMetalFXContentOffsetsMVK offsets = {VK_STRUCTURE_TYPE_METALFX_CONTENT_OFFSETS_MVK};
+  info.scalerId = dlss->scaler_vulkan;
+  info.scalerType = denoised ? VK_METALFX_SCALER_TYPE_DENOISED_MVK : VK_METALFX_SCALER_TYPE_TEMPORAL_MVK;
+  auto image = [&](VkMetalFXImageMVK index, const char *name, const char *alternative = nullptr) {
+    return SetScaleImage(info, index, GetVulkanResource(parameters, name, alternative),
+                         index == VK_METALFX_IMAGE_MOTION_MVK);
+  };
+  bool color = image(VK_METALFX_IMAGE_COLOR_MVK, NVNGX_Parameter_Color),
+       output = image(VK_METALFX_IMAGE_OUTPUT_MVK, NVNGX_Parameter_Output),
+       depth = image(VK_METALFX_IMAGE_DEPTH_MVK, NVNGX_Parameter_Depth),
+       motion = image(VK_METALFX_IMAGE_MOTION_MVK, NVNGX_Parameter_MotionVectors);
+  if (!color || !output || !depth || !motion) {
+    lane::log("err", "Vulkan EvaluateFeature: without its color, output, depth or motion vectors");
+    return NVNGX_VULKAN_INVALID_PARAMETER;
+  }
+  image(VK_METALFX_IMAGE_EXPOSURE_MVK, NVNGX_Parameter_ExposureTexture);
+
+  BOOL reset;
+  ReadCommon(parameters, info.motionVectorScaleX, info.motionVectorScaleY, info.jitterOffsetX, info.jitterOffsetY,
+             info.preExposure, reset);
+  info.flags = (dlss->flag & NVNGX_DLSS_FLAG_AUTO_EXPOSURE ? VK_METALFX_SCALE_AUTO_EXPOSURE_BIT_MVK : 0) |
+               (reset ? VK_METALFX_SCALE_RESET_BIT_MVK : 0) |
+               (dlss->flag & NVNGX_DLSS_FLAG_DEPTH_INVERTED ? VK_METALFX_SCALE_DEPTH_REVERSED_BIT_MVK : 0) |
+               (dlss->flag & NVNGX_DLSS_FLAG_MV_LOWRES ? 0 : VK_METALFX_SCALE_MOTION_DISPLAY_RES_BIT_MVK);
+
+  if (denoised) {
+    auto dlssd = static_cast<DLSSDFeature *>(dlss);
+    // Remix's sparse rendering, which no parameter tells of: MoltenVK leaves a frame with no pixels missing as it is
+    info.flags |= VK_METALFX_SCALE_SPARSE_COLOR_BIT_MVK;
+    bool albedo = image(VK_METALFX_IMAGE_DIFFUSE_ALBEDO_MVK, NVNGX_Parameter_DiffuseAlbedo, NVNGX_Parameter_GBuffer_Albedo),
+         specular = image(VK_METALFX_IMAGE_SPECULAR_ALBEDO_MVK, NVNGX_Parameter_SpecularAlbedo, NVNGX_Parameter_GBuffer_Specular),
+         normals = image(VK_METALFX_IMAGE_NORMALS_MVK, NVNGX_Parameter_GBuffer_Normals),
+         roughness = image(VK_METALFX_IMAGE_ROUGHNESS_MVK,
+                           dlssd->roughness_mode == 1 ? NVNGX_Parameter_GBuffer_Normals : NVNGX_Parameter_GBuffer_Roughness);
+    image(VK_METALFX_IMAGE_SPECULAR_HIT_DISTANCE_MVK, NVNGX_Parameter_DLSSD_SpecularHitDistance);
+    float *world_to_view = nullptr, *view_to_clip = nullptr;
+    parameters->Get(NVNGX_Parameter_WorldToViewMatrix, (void **)&world_to_view);
+    parameters->Get(NVNGX_Parameter_ViewToClipMatrix, (void **)&view_to_clip);
+    if (!albedo || !specular || !normals || !roughness || !world_to_view || !view_to_clip) {
+      lane::log("err", "Vulkan EvaluateFeature: Ray Reconstruction without all of its inputs");
+      return NVNGX_VULKAN_INVALID_PARAMETER;
+    }
+    memcpy(info.worldToViewMatrix, world_to_view, sizeof(info.worldToViewMatrix));
+    memcpy(info.viewToClipMatrix, view_to_clip, sizeof(info.viewToClipMatrix));
+  } else {
+    if (dlss->flag & NVNGX_DLSS_FLAG_MV_JITTERED)
+      info.flags |= VK_METALFX_SCALE_JITTERED_MOTION_BIT_MVK;
+    image(VK_METALFX_IMAGE_REACTIVE_MVK, "DLSS.Input.Bias.Current.Color.Mask");
+    info.inputContentWidth = GetOr(parameters, NVNGX_Parameter_DLSS_Render_Subrect_Dimensions_Width, 0u);
+    info.inputContentHeight = GetOr(parameters, NVNGX_Parameter_DLSS_Render_Subrect_Dimensions_Height, 0u);
+    static const struct {
+      VkMetalFXImageMVK image;
+      const char *x, *y;
+    } bases[] = {
+        {VK_METALFX_IMAGE_COLOR_MVK, "DLSS.Input.Color.Subrect.Base.X", "DLSS.Input.Color.Subrect.Base.Y"},
+        {VK_METALFX_IMAGE_DEPTH_MVK, "DLSS.Input.Depth.Subrect.Base.X", "DLSS.Input.Depth.Subrect.Base.Y"},
+        {VK_METALFX_IMAGE_MOTION_MVK, "DLSS.Input.MV.Subrect.Base.X", "DLSS.Input.MV.Subrect.Base.Y"},
+        {VK_METALFX_IMAGE_REACTIVE_MVK, "DLSS.Input.Bias.Current.Color.Subrect.Base.X",
+         "DLSS.Input.Bias.Current.Color.Subrect.Base.Y"},
+        {VK_METALFX_IMAGE_OUTPUT_MVK, "DLSS.Output.Subrect.Base.X", "DLSS.Output.Subrect.Base.Y"},
+    };
+    for (const auto &base : bases) {
+      offsets.offsetX[base.image] = GetOr(parameters, base.x, 0u);
+      offsets.offsetY[base.image] = GetOr(parameters, base.y, 0u);
+    }
+    info.pNext = &offsets;
+  }
+  return RecordVulkanScale(commands, info) ? NVNGX_RESULT_OK : NVNGX_VULKAN_FAIL;
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_EvaluateFeature_C(VkCommandBuffer commands, const unsigned int *handle,
+                                                             const NVNGXParameter *params, void *callback) {
+  return NVSDK_NGX_VULKAN_EvaluateFeature(commands, handle, params, callback);
+}
+
+NVNGX_EXPORT NVNGX_RESULT NVSDK_NGX_VULKAN_ReleaseFeature(unsigned int *handle) {
+  if (!handle)
+    return NVNGX_VULKAN_INVALID_PARAMETER;
+  auto common = static_cast<CommonFeature *>((void *)handle);
+  if (common->feature != NVNGX_FEATURE_SUPERSAMPLING && common->feature != NVNGX_FEATURE_RAYRECONSTRUCTION)
+    return NVNGX_VULKAN_INVALID_PARAMETER;
+  ReleaseVulkanScaler(static_cast<DLSSFeature *>(common)->scaler_vulkan);
+  if (common->feature == NVNGX_FEATURE_RAYRECONSTRUCTION)
+    delete static_cast<DLSSDFeature *>(common);
+  else
+    delete static_cast<DLSSFeature *>(common);
+  return NVNGX_RESULT_OK;
+}
+
+// Wine's Vulkan calls it as a program that asks for DLSS in Vulkan makes its instance (METALSHARP_VULKAN_DLSS=1):
+// NVIDIA's library then finds this core
+NVNGX_EXPORT BOOL WINAPI MetalSharpRegisterVulkanNGX() {
+  static const bool registered = [] {
+    bool done = VulkanRequested() && RegisterCore();
+    lane::log(done ? "info" : "warn", done ? "NGX core registered for Vulkan" : "NGX core not registered for Vulkan");
+    return done;
+  }();
+  return registered;
+}
+
+// only in the programs DXVK's DXGI shows an NVIDIA GPU, and those that ask for DLSS in Vulkan
 extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
   if (reason != DLL_PROCESS_ATTACH)
     return TRUE;
-  if (!lane::shown_nvidia_gpu())
+  if (!lane::shown_nvidia_gpu() && !VulkanRequested())
     return FALSE;
   DisableThreadLibraryCalls(instance);
   return TRUE;

@@ -39,6 +39,17 @@ that DXGI shows an NVIDIA GPU: uncomment the `dxgi.customVendorId = 10de` lines 
 Ray Reconstruction and Frame Generation need the game to ship `nvngx_dlssd.dll` and `nvngx_dlssg.dll`, as on Windows.
 Frame Generation needs macOS 27.
 
+Vulkan programs get Super Resolution and Ray Reconstruction with `METALSHARP_VULKAN_DLSS=1`, which is how RTX Remix
+(Vulkan on ARM64 and x86_64) uses them. Wine then loads the NGX core when the program makes its Vulkan instance, and
+`MetalSharpRegisterVulkanNGX` in it writes the registry values and the certificate that NVIDIA's NGX library looks for.
+Frame Generation and Neural Rendering are reported as unavailable.
+
+Remix's sparse rendering (`RTX_SPARSE_RENDERING_ENABLE=1`) traces part of the pixels and leaves the rest to Ray
+Reconstruction. MetalFX's denoiser loses the light of so few samples, so MoltenVK first spreads it over the pixels of
+the same surface and over the last frames. At 35% of the pixels, Remix's own choice on its Low preset, frames take 7 to
+10% less time and surfaces that just came into view show grain; at 10% all of the picture is grainy. Remix's Super Resolution needs NVIDIA extensions that MoltenVK does
+not have: with DLSS chosen and Ray Reconstruction off, Remix renders at full resolution, so pick TAA-U there.
+
 ### MetalFX switches
 
 MetalFX's temporal scaler is made without stopping the queue.
@@ -46,6 +57,7 @@ MetalFX's temporal scaler is made without stopping the queue.
 | Variable | Effect |
 | --- | --- |
 | `MVK_CONFIG_METALFX_SYNCHRONOUS_INIT=1` | Wait for MetalFX's temporal scaler to be made. |
+| `METALSHARP_VULKAN_DLSS=1` | Offer DLSS Super Resolution and Ray Reconstruction to Vulkan programs. |
 | `MVK_CONFIG_METALFX_OUTPUT_MOTION=1` | Let MetalFX take output-resolution motion vectors itself (macOS 27), instead of a downscale pass. |
 
 ## Pipeline compilation

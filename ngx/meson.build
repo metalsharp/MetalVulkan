@@ -7,7 +7,8 @@ cpp = meson.get_compiler('cpp')
 link_args = ['-static', '-Wl,--enable-stdcall-fixup']
 
 # ID3D12GraphicsCommandListMetalFX, VKD3D-Proton's (sources/vkd3d-proton)
-vkd3d_include = include_directories('../sources/vkd3d-proton/include/private')
+vkd3d_include = include_directories('../sources/vkd3d-proton/include/private',
+  '../sources/vkd3d-proton/khronos/Vulkan-Headers/include')
 # NVIDIA's NVAPI headers (sources/nvapi, NVIDIA/nvapi)
 nvapi_include = include_directories('../sources/nvapi')
 
