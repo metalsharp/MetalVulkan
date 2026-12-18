@@ -1,3 +1,6 @@
+2193f553 MSL: a vertex at an infinite W drops its triangles
+13af65dc MSL: hand the lane to functions with relative shuffles by a variable amount
+341eec74 MSL: the subgroup masks of a vertex function come after its lane
 5de770d4 MSL: variables start at zero on request, and plain loads from old-style storage buffers
 b3061511 MSL: 64-bit atomics in ray tracing stages, and composites with packed array members
 eac0d2a3 MSL: rays of no length, arrays of hit objects
