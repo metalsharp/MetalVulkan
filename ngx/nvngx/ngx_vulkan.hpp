@@ -49,6 +49,7 @@ struct NVNGX_Resource_VK {
 struct VulkanDevice {
   VkDevice device = VK_NULL_HANDLE;
   PFN_vkCmdPipelineBarrier2 pipeline_barrier2 = nullptr;
+  PFN_vkCmdPipelineBarrier pipeline_barrier = nullptr; // for a device without the other (DOOM Eternal's, Vulkan 1.1)
   bool temporal = false;
   bool denoised = false;
 };
@@ -82,11 +83,12 @@ static void InitVulkan(VkInstance instance, VkPhysicalDevice physical_device, Vk
   made.pipeline_barrier2 = (PFN_vkCmdPipelineBarrier2)get_device(device, "vkCmdPipelineBarrier2");
   if (!made.pipeline_barrier2)
     made.pipeline_barrier2 = (PFN_vkCmdPipelineBarrier2)get_device(device, "vkCmdPipelineBarrier2KHR");
+  made.pipeline_barrier = (PFN_vkCmdPipelineBarrier)get_device(device, "vkCmdPipelineBarrier");
   auto properties2 =
       (PFN_vkGetPhysicalDeviceProperties2)get_instance(instance, "vkGetPhysicalDeviceProperties2");
   if (!properties2)
     properties2 = (PFN_vkGetPhysicalDeviceProperties2)get_instance(instance, "vkGetPhysicalDeviceProperties2KHR");
-  if (properties2 && made.pipeline_barrier2) {
+  if (properties2 && (made.pipeline_barrier2 || made.pipeline_barrier)) {
     VkPhysicalDeviceDriverProperties driver = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
     VkPhysicalDeviceProperties2 properties = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver};
     properties2(physical_device, &properties);
@@ -94,7 +96,7 @@ static void InitVulkan(VkInstance instance, VkPhysicalDevice physical_device, Vk
     made.denoised = DriverHas(driver.driverInfo, VK_MVK_METALFX_DENOISED_DRIVER_INFO);
   }
   if (!made.temporal)
-    lane::log("warn", "Vulkan: %s", made.pipeline_barrier2 ? "a driver without MetalFX" : "a device without vkCmdPipelineBarrier2");
+    lane::log("warn", "Vulkan: a driver without MetalFX");
   std::lock_guard<std::mutex> lock(vulkan_mutex);
   vulkan_device = made;
 }
@@ -153,16 +155,28 @@ static bool SetScaleImage(VkMetalFXScaleInfoMVK &info, VkMetalFXImageMVK index, 
 static bool RecordVulkanScale(VkCommandBuffer commands, VkMetalFXScaleInfoMVK &info) {
   std::vector<uint64_t> released;
   PFN_vkCmdPipelineBarrier2 pipeline_barrier2;
+  PFN_vkCmdPipelineBarrier pipeline_barrier;
   {
     std::lock_guard<std::mutex> lock(vulkan_mutex);
     pipeline_barrier2 = vulkan_device.pipeline_barrier2;
-    if (!pipeline_barrier2)
+    pipeline_barrier = vulkan_device.pipeline_barrier;
+    if (!pipeline_barrier2 && !pipeline_barrier)
       return false;
     released.swap(vulkan_released_scalers);
   }
   info.releaseScalerIdCount = uint32_t(released.size());
   info.pReleaseScalerIds = released.data();
 
+  if (!pipeline_barrier2) {
+    VkMemoryBarrier memory = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, &info};
+    memory.srcAccessMask = memory.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    pipeline_barrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &memory, 0,
+                     nullptr, 0, nullptr);
+    memory.pNext = nullptr;
+    pipeline_barrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &memory, 0,
+                     nullptr, 0, nullptr);
+    return true;
+  }
   VkMemoryBarrier2 barrier = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
   barrier.srcStageMask = barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
   barrier.srcAccessMask = barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;

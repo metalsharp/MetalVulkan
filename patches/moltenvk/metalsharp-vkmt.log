@@ -1,3 +1,7 @@
+378fa245 Acceleration structures with empty geometries whose addresses are null
+959745a7 The driver's name on the Metal HUD
+570c2852 Present waits for shader writes to the drawable, and a MetalFX scale from vkCmdPipelineBarrier
+d29559ce Subgroup operations in vertex shaders
 1ec02198 A device for programs that ask for pipeline statistics queries
 3cc50316 MetalFX: no spots from rare bright samples in sparse color
 96d6915c Events that build on each other, and shader variables that start at zero

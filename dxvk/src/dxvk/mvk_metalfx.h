@@ -4,10 +4,13 @@
  * MetalSharp: Apple's MetalFX upscalers through Vulkan, for D3D layers (VKD3D-Proton, DXVK) on MoltenVK.
  *
  * Wine's Vulkan layer forwards only the functions and structures of known Vulkan extensions, but on 64-bit it hands
- * a VkDependencyInfo and a VkSwapchainCreateInfoKHR to the driver as they are, extension chain included. So:
+ * a VkDependencyInfo, a VkMemoryBarrier and a VkSwapchainCreateInfoKHR to the driver as they are, extension chain
+ * included. So:
  *
  * - a VkMetalFXScaleInfoMVK in the pNext chain of vkCmdPipelineBarrier2's VkDependencyInfo runs a MetalFX temporal
- *   or denoised scaler, or its frame interpolator, after the barrier, in the command buffer's order;
+ *   or denoised scaler, or its frame interpolator, after the barrier, in the command buffer's order; so does one in
+ *   the pNext chain of a VkMemoryBarrier of vkCmdPipelineBarrier, for a device without vkCmdPipelineBarrier2 (a
+ *   MoltenVK before it ignores it);
  * - a VkSwapchainMetalFXSpatialCreateInfoMVK in the pNext chain of VkSwapchainCreateInfoKHR has the swapchain's
  *   images upscaled with MetalFX's spatial scaler to the surface's native size when they are presented.
  *

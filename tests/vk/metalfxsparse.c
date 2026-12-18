@@ -37,8 +37,17 @@ static float unhalf(uint16_t u)
 /* Two textures side by side, each lit alike. */
 static float albedo(uint32_t x) { return x < W / 2 ? 0.2f : 0.8f; }
 
+static int old_barrier;
+
 static void barrier(VkCommandBuffer cb, const void *next)
 {
+    if (old_barrier)
+    {
+        VkMemoryBarrier m = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, next };
+        m.srcAccessMask = m.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &m, 0, NULL, 0, NULL);
+        return;
+    }
     VkMemoryBarrier2 mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
     mb.srcStageMask = mb.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     mb.srcAccessMask = mb.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
@@ -158,6 +167,17 @@ int main(void)
         {
             printf("  expected %.3f and %.3f, and spots under 0.05%%\n", want[0], want[1]); failures++;
         }
+    }
+    /* The same scale in the pNext chain of a VkMemoryBarrier of vkCmdPipelineBarrier, for devices without the newer one
+     * (DOOM Eternal's): the picture has to be as bright. */
+    {
+        float got[2];
+        old_barrier = 1;
+        run(&c, 400, 1, 0, VK_METALFX_SCALE_SPARSE_COLOR_BIT_MVK, got);
+        old_barrier = 0;
+        printf("  through vkCmdPipelineBarrier: %.3f and %.3f\n", got[0], got[1]);
+        for (int k = 0; k < 2; k++)
+            if (!(fabsf(got[k] - want[k]) <= want[k] * 0.1f)) { printf("  expected %.3f\n", want[k]); failures++; }
     }
     if (getenv("METALFXSPARSE_PLAIN"))
     {

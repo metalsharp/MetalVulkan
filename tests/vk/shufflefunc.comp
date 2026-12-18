@@ -1,0 +1,21 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_shuffle_relative : require
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) buffer Out { uint xored[64]; uint down[64]; uint up[64]; uint lane[64]; uint size; } o;
+
+// In functions of their own, with masks and deltas that aren't constants.
+uint across(uint v, uint mask) { return subgroupShuffleXor(v, mask); }
+uint below(uint v, uint delta) { return subgroupShuffleDown(v, delta); }
+uint above(uint v, uint delta) { return subgroupShuffleUp(v, delta); }
+
+void main()
+{
+    uint i = gl_LocalInvocationIndex, one = gl_NumWorkGroups.x;
+    o.xored[i] = across(i + 100u, one);
+    o.down[i] = below(i + 100u, one);
+    o.up[i] = above(i + 100u, one);
+    if (i == 0u) o.size = gl_SubgroupSize;
+    o.lane[i] = i % gl_SubgroupSize;
+}
