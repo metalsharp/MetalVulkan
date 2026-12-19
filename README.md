@@ -138,7 +138,7 @@ artifacts/      builds, staging and evidence
 
 | | Guides |
 | --- | --- |
-| Using it | [install](docs/install.md) · [runtime and switches](docs/runtime.md) · [features](docs/features.md) · [tracing](docs/tracing.md) |
+| Using it | [install](docs/install.md) · [runtime and switches](docs/runtime.md) · [features](docs/features.md) · [tracing](docs/tracing.md) · [the iOS core](docs/ios.md) |
 | Building and releasing | [requirements](docs/requirements.md) · [development](docs/Development.md) · [validation](docs/validation.md) · [release](docs/release.md) |
 | Shader conversion | [Metal Shader Converter](docs/metal-shader-converter.md) · [feature coverage](docs/msc-feature-coverage.md) · [geometry and tessellation emulation](docs/msc-geometry-emulation.md) |
 | History | [v1.0 final state](docs/Final.md) · [the ARM64X rebuild](docs/metalsharp-wine-arm64x.md) |

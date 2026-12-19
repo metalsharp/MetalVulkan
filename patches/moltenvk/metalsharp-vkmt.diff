@@ -91,7 +91,7 @@ index b621eaf7..bd5b1a81 100644
 -e3b1eec08173d6b825cd3ac88c885a63b621504a
 +ca4ece43971296ea761ab4d80425b2bdc142db71
 diff --git a/MoltenVK/MoltenVK.xcodeproj/project.pbxproj b/MoltenVK/MoltenVK.xcodeproj/project.pbxproj
-index 8fe2ad82..169bbae4 100644
+index 8fe2ad82..27b62711 100644
 --- a/MoltenVK/MoltenVK.xcodeproj/project.pbxproj
 +++ b/MoltenVK/MoltenVK.xcodeproj/project.pbxproj
 @@ -7,6 +7,26 @@
@@ -242,85 +242,7 @@ index 8fe2ad82..169bbae4 100644
  					"-all_load",
  					"-w",
  				);
-@@ -2457,6 +2535,12 @@
- 				GENERATE_INFOPLIST_FILE = YES;
- 				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
- 				OTHER_LDFLAGS = (
-+					"-framework",
-+					VideoToolbox,
-+					"-framework",
-+					CoreMedia,
-+					"-framework",
-+					CoreVideo,
- 					"-all_load",
- 					"-w",
- 				);
-@@ -2470,6 +2554,12 @@
- 				GENERATE_INFOPLIST_FILE = YES;
- 				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
- 				OTHER_LDFLAGS = (
-+					"-framework",
-+					VideoToolbox,
-+					"-framework",
-+					CoreMedia,
-+					"-framework",
-+					CoreVideo,
- 					"-all_load",
- 					"-w",
- 				);
-@@ -2484,6 +2574,12 @@
- 				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
- 				OTHER_LDFLAGS = (
- 					"-ld_classic",
-+					"-framework",
-+					VideoToolbox,
-+					"-framework",
-+					CoreMedia,
-+					"-framework",
-+					CoreVideo,
- 					"-all_load",
- 					"-w",
- 				);
-@@ -2498,6 +2594,12 @@
- 				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
- 				OTHER_LDFLAGS = (
- 					"-ld_classic",
-+					"-framework",
-+					VideoToolbox,
-+					"-framework",
-+					CoreMedia,
-+					"-framework",
-+					CoreVideo,
- 					"-all_load",
- 					"-w",
- 				);
-@@ -2511,6 +2613,12 @@
- 				GENERATE_INFOPLIST_FILE = YES;
- 				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
- 				OTHER_LDFLAGS = (
-+					"-framework",
-+					VideoToolbox,
-+					"-framework",
-+					CoreMedia,
-+					"-framework",
-+					CoreVideo,
- 					"-all_load",
- 					"-w",
- 				);
-@@ -2528,6 +2636,12 @@
- 				GENERATE_INFOPLIST_FILE = YES;
- 				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
- 				OTHER_LDFLAGS = (
-+					"-framework",
-+					VideoToolbox,
-+					"-framework",
-+					CoreMedia,
-+					"-framework",
-+					CoreVideo,
- 					"-all_load",
- 					"-w",
- 				);
-@@ -2545,6 +2659,14 @@
+@@ -2457,6 +2535,14 @@
  				GENERATE_INFOPLIST_FILE = YES;
  				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
  				OTHER_LDFLAGS = (
@@ -335,7 +257,89 @@ index 8fe2ad82..169bbae4 100644
  					"-all_load",
  					"-w",
  				);
-@@ -2558,6 +2680,14 @@
+@@ -2470,6 +2556,14 @@
+ 				GENERATE_INFOPLIST_FILE = YES;
+ 				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
+ 				OTHER_LDFLAGS = (
++					"-weak_framework",
++					MetalFX,
++					"-framework",
++					VideoToolbox,
++					"-framework",
++					CoreMedia,
++					"-framework",
++					CoreVideo,
+ 					"-all_load",
+ 					"-w",
+ 				);
+@@ -2484,6 +2578,12 @@
+ 				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
+ 				OTHER_LDFLAGS = (
+ 					"-ld_classic",
++					"-framework",
++					VideoToolbox,
++					"-framework",
++					CoreMedia,
++					"-framework",
++					CoreVideo,
+ 					"-all_load",
+ 					"-w",
+ 				);
+@@ -2498,6 +2598,12 @@
+ 				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
+ 				OTHER_LDFLAGS = (
+ 					"-ld_classic",
++					"-framework",
++					VideoToolbox,
++					"-framework",
++					CoreMedia,
++					"-framework",
++					CoreVideo,
+ 					"-all_load",
+ 					"-w",
+ 				);
+@@ -2511,6 +2617,12 @@
+ 				GENERATE_INFOPLIST_FILE = YES;
+ 				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
+ 				OTHER_LDFLAGS = (
++					"-framework",
++					VideoToolbox,
++					"-framework",
++					CoreMedia,
++					"-framework",
++					CoreVideo,
+ 					"-all_load",
+ 					"-w",
+ 				);
+@@ -2528,6 +2640,12 @@
+ 				GENERATE_INFOPLIST_FILE = YES;
+ 				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
+ 				OTHER_LDFLAGS = (
++					"-framework",
++					VideoToolbox,
++					"-framework",
++					CoreMedia,
++					"-framework",
++					CoreVideo,
+ 					"-all_load",
+ 					"-w",
+ 				);
+@@ -2545,6 +2663,14 @@
+ 				GENERATE_INFOPLIST_FILE = YES;
+ 				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
+ 				OTHER_LDFLAGS = (
++					"-weak_framework",
++					MetalFX,
++					"-framework",
++					VideoToolbox,
++					"-framework",
++					CoreMedia,
++					"-framework",
++					CoreVideo,
+ 					"-all_load",
+ 					"-w",
+ 				);
+@@ -2558,6 +2684,14 @@
  				GENERATE_INFOPLIST_FILE = YES;
  				LD_DYLIB_INSTALL_NAME = "@rpath/${PRODUCT_NAME}.framework/${PRODUCT_NAME}";
  				OTHER_LDFLAGS = (
@@ -26994,7 +26998,7 @@ index b349d6ea..d6cc0732 100644
  };
 -
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDeviceMemory.mm b/MoltenVK/MoltenVK/GPUObjects/MVKDeviceMemory.mm
-index 00b182b8..d0c8f345 100644
+index 00b182b8..9cf47c3c 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKDeviceMemory.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKDeviceMemory.mm
 @@ -17,6 +17,7 @@
@@ -27005,12 +27009,17 @@ index 00b182b8..d0c8f345 100644
  #include "MVKBuffer.h"
  #include "MVKImage.h"
  #include "MVKQueue.h"
-@@ -25,6 +26,13 @@
+@@ -25,6 +26,18 @@
  #include <cstdlib>
  #include <stdlib.h>
  #include <os/lock.h>
 +#include <mach/mach.h>
++#if MVK_MACOS
 +#include <mach/mach_vm.h>
++#else
++// iOS has the same call under its older name, whose addresses are as wide there.
++#include <mach/vm_map.h>
++#endif
 +#include <sys/mman.h>
 +#include <sys/stat.h>
 +#include <fcntl.h>
@@ -27019,7 +27028,7 @@ index 00b182b8..d0c8f345 100644
  
  using namespace std;
  
-@@ -49,10 +57,39 @@
+@@ -49,10 +62,45 @@
  		return reportError(VK_ERROR_OUT_OF_HOST_MEMORY, "Could not allocate %llu bytes of host-accessible device memory.", _allocationSize);
  	}
  
@@ -27040,11 +27049,17 @@ index 00b182b8..d0c8f345 100644
 +		if ( !placedAddress || ((uintptr_t)placedAddress & pageMask) || ((uintptr_t)pData & pageMask) ) {
 +			return reportError(VK_ERROR_MEMORY_MAP_FAILED, "vkMapMemory2(): The placed address and the memory to map must be page-aligned.");
 +		}
-+		mach_vm_address_t target = (mach_vm_address_t)placedAddress;
 +		vm_prot_t curProt, maxProt;
++#if MVK_MACOS
++		mach_vm_address_t target = (mach_vm_address_t)placedAddress;
 +		kern_return_t kr = mach_vm_remap(mach_task_self(), &target, placedSize, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
 +										 mach_task_self(), (mach_vm_address_t)pData, false, &curProt, &maxProt, VM_INHERIT_SHARE);
-+		if (kr != KERN_SUCCESS || target != (mach_vm_address_t)placedAddress) {
++#else
++		vm_address_t target = (vm_address_t)placedAddress;
++		kern_return_t kr = vm_remap(mach_task_self(), &target, placedSize, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
++									mach_task_self(), (vm_address_t)pData, false, &curProt, &maxProt, VM_INHERIT_SHARE);
++#endif
++		if (kr != KERN_SUCCESS || (uintptr_t)target != (uintptr_t)placedAddress) {
 +			return reportError(VK_ERROR_MEMORY_MAP_FAILED, "vkMapMemory2(): Could not place the mapping at %p (%s).", placedAddress, mach_error_string(kr));
 +		}
 +		_placedAddress = placedAddress;
@@ -27061,7 +27076,7 @@ index 00b182b8..d0c8f345 100644
  
  	// Coherent memory does not require flushing by app, so we must flush now
  	// to support Metal textures that actually reside in non-coherent memory.
-@@ -77,6 +114,17 @@
+@@ -77,6 +125,17 @@
  	_mappedRange.offset = 0;
  	_mappedRange.size = 0;
  
@@ -27079,7 +27094,7 @@ index 00b182b8..d0c8f345 100644
  	return VK_SUCCESS;
  }
  
-@@ -142,7 +190,10 @@
+@@ -142,7 +201,10 @@
  	}
  
  	// In the dedicated case, we already saved the buffer we're going to use.
@@ -27091,7 +27106,7 @@ index 00b182b8..d0c8f345 100644
  
  	return VK_SUCCESS;
  }
-@@ -157,7 +208,18 @@
+@@ -157,7 +219,18 @@
  	if (MVKDeviceMemory* mem = *pMem) {
  		*pMem = nullptr;
  		std::lock_guard<std::mutex> lock(mem->_rezLock);
@@ -27111,7 +27126,7 @@ index 00b182b8..d0c8f345 100644
  	}
  	os_unfair_lock_unlock(&s_device_memory_destruction_lock);
  }
-@@ -221,19 +283,65 @@
+@@ -221,19 +294,65 @@
  	heapDesc.type = MTLHeapTypePlacement;
  	heapDesc.storageMode = _mtlStorageMode;
  	heapDesc.cpuCacheMode = _mtlCPUCacheMode;
@@ -27180,7 +27195,7 @@ index 00b182b8..d0c8f345 100644
  // Ensures that this instance is backed by a MTLBuffer object,
  // creating the MTLBuffer if needed, and returns whether it was successful.
  bool MVKDeviceMemory::ensureMTLBuffer() {
-@@ -256,7 +364,15 @@
+@@ -256,7 +375,15 @@
  	} else if (_pHostMemory) {
  		auto rezOpts = getMTLResourceOptions();
  		if (_isHostMemImported) {
@@ -27197,7 +27212,7 @@ index 00b182b8..d0c8f345 100644
  		} else {
  			buf = [getMTLDevice() newBufferWithBytes: _pHostMemory length: memLen options: rezOpts];     // retained
  		}
-@@ -315,6 +431,7 @@
+@@ -315,6 +442,7 @@
  
  	bool willExportMTLBuffer = false;
  	bool wantsHeap = true;
@@ -27205,7 +27220,7 @@ index 00b182b8..d0c8f345 100644
  	MVKImage* dedicatedImage = nullptr;
  	VkBuffer dedicatedBuffer = VK_NULL_HANDLE;
  	for (const auto* next = (const VkBaseInStructure*)pAllocateInfo->pNext; next; next = next->pNext) {
-@@ -345,6 +462,11 @@
+@@ -345,6 +473,11 @@
  				}
  				break;
  			}
@@ -27217,7 +27232,7 @@ index 00b182b8..d0c8f345 100644
  			case VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO: {
  				auto* pExpMemInfo = (VkExportMemoryAllocateInfo*)next;
  				_externalMemoryHandleType = pExpMemInfo->handleTypes;
-@@ -382,8 +504,10 @@
+@@ -382,8 +515,10 @@
  				_externalMemoryHandleType = pImportInfo->handleType;
  				// This handle type will only be exposed to the user if we actually are supporting heaps
  				if (pImportInfo->handleType & VK_EXTERNAL_MEMORY_HANDLE_TYPE_MTLHEAP_BIT_EXT) {
@@ -27228,7 +27243,7 @@ index 00b182b8..d0c8f345 100644
  					_mtlStorageMode = _mtlHeap.storageMode;
  					_mtlCPUCacheMode = _mtlHeap.cpuCacheMode;
  					_allocationSize = _mtlHeap.size;
-@@ -412,6 +536,7 @@
+@@ -412,6 +547,7 @@
  		}
  	}
  
@@ -27236,7 +27251,7 @@ index 00b182b8..d0c8f345 100644
  	initExternalMemory(dedicatedImage, wantsHeap);	// After setting _isDedicated
  
  	// "Dedicated" means this memory can only be used for this image or buffer.
-@@ -431,6 +556,7 @@
+@@ -431,6 +567,7 @@
  	}
  
  	if (dedicatedBuffer) {
@@ -27244,7 +27259,7 @@ index 00b182b8..d0c8f345 100644
  		_buffers.push_back((MVKBuffer*)dedicatedBuffer);
  	}
  
-@@ -448,11 +574,74 @@
+@@ -448,11 +585,74 @@
  	}
  }
  
@@ -27321,7 +27336,7 @@ index 00b182b8..d0c8f345 100644
  	}
  
  	bool requiresDedicated = false;
-@@ -504,7 +693,57 @@
+@@ -504,7 +704,57 @@
  	}
  }
  
@@ -27379,7 +27394,7 @@ index 00b182b8..d0c8f345 100644
  	// Unbind any resources that are using me.
  	// Manually null the binding parameter to prevent them from trying to remove themselves from the array.
  	// This will leave texture buffer pointers dangling, but according to Vulkan, those are not supposed to be used again anyways.
-@@ -513,6 +752,9 @@
+@@ -513,6 +763,9 @@
  	for (auto& img : _imageMemoryBindings) { img->_deviceMemory = nullptr; }
  	os_unfair_lock_unlock(&s_device_memory_destruction_lock);
  
@@ -27389,7 +27404,7 @@ index 00b182b8..d0c8f345 100644
  	if (_externalMemoryHandleType & VK_EXTERNAL_MEMORY_HANDLE_TYPE_MTLTEXTURE_BIT_EXT) {
  		[_mtlTexture release];
  		_mtlTexture = nil;
-@@ -526,8 +768,11 @@
+@@ -526,8 +779,11 @@
  		[buf release];
  	}
  
@@ -41850,10 +41865,10 @@ index 3aa44a44..2f8217eb 100644
 -
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKSharedSemaphore.h b/MoltenVK/MoltenVK/GPUObjects/MVKSharedSemaphore.h
 new file mode 100644
-index 00000000..41cc1d59
+index 00000000..3f322509
 --- /dev/null
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKSharedSemaphore.h
-@@ -0,0 +1,279 @@
+@@ -0,0 +1,288 @@
 +// A binary semaphore that OpenCL, Vulkan and other processes can share, as a file descriptor of
 +// a page of shared memory. MetalVulkan's MoltenVK has a copy of this file: keep the two the same.
 +//
@@ -41863,9 +41878,12 @@ index 00000000..41cc1d59
 +// event: it has one of its own, which follows the count of completed signals by a thread.
 +#pragma once
 +#import <Metal/Metal.h>
++#include <TargetConditionals.h>
++#if TARGET_OS_OSX
++#include <libproc.h>
++#endif
 +#include <atomic>
 +#include <functional>
-+#include <libproc.h>
 +#include <memory>
 +#include <mutex>
 +#include <os/os_sync_wait_on_address.h>
@@ -41933,9 +41951,15 @@ index 00000000..41cc1d59
 +
 +  static void self(uint64_t &pid, uint64_t &start) {
 +    static const uint64_t started = [] {
++#if TARGET_OS_OSX
 +      proc_bsdinfo i{};
 +      proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &i, sizeof i);
 +      return i.pbi_start_tvsec * 1000000 + i.pbi_start_tvusec;
++#else
++      // iOS has no libproc. An app there shares the page with nobody but itself, so what tells this process from
++      // an earlier one with its number only has to differ: the time this was first asked.
++      return (uint64_t)clock_gettime_nsec_np(CLOCK_REALTIME) / 1000;
++#endif
 +    }();
 +    pid = getpid(), start = started;
 +  }

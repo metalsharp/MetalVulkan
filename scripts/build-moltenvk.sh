@@ -20,6 +20,7 @@ if [ "$1" = "--externals" ]; then
         . ./Scripts/create_ext_lib_xcframeworks.sh
         . ./Scripts/package_ext_libs_finish.sh'
 fi
+"$WS/scripts/moltenvk-ext-xcframeworks.sh" macos	# this platform's SPIRV-Cross and SPIRV-Tools, whichever was built last
 
 # Metal's private API (compiled libraries kept in pipeline caches, and what the runtime was tested with), and the key
 # pipeline caches are kept under (scripts/moltenvk-cache-key.sh), so a rebuild that changes no shader source keeps them.
