@@ -8,9 +8,10 @@ overview and the quick install.
 | Guide | Covers |
 |---|---|
 | [install.md](install.md) | Installing a release into CrossOver, another Wine, or a MetalSharp Wine prefix |
-| [runtime.md](runtime.md) | How the runtime behaves, and every switch: MetalFX and DLSS, pipeline compilation, caches, memory, shader conversion, command encoding and presentation |
+| [runtime.md](runtime.md) | How the runtime behaves, and every switch: MetalFX and DLSS, Metal Reflex, pipeline compilation, caches, memory, shader conversion, command encoding and presentation |
 | [features.md](features.md) | The D3D12 feature-level ladder and the reported capability matrix |
 | [tracing.md](tracing.md) | `METALSHARP_TRACE`: one flag for shader, present, memory, sync, GPU and CPU logs |
+| [ios.md](ios.md) | The iOS core: MoltenVK built for iOS from the same sources, what differs there, and what has been checked |
 
 ## Building and releasing
 

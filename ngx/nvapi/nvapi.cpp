@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,21 @@
 namespace {
 
 std::atomic_uint32_t s_initialization_count = 0;
+
+// Reflex: whether the game's last sleep mode had the low latency mode on, and the device's interface for it
+std::atomic_bool s_low_latency_mode = false;
+
+// The device's low latency interface, referenced, or nullptr where it has none or the driver cannot pace
+ID3DLowLatencyDevice *LowLatency(IUnknown *device) {
+  ID3DLowLatencyDevice *latency = nullptr;
+  if (FAILED(device->QueryInterface(__uuidof(ID3DLowLatencyDevice), reinterpret_cast<void **>(&latency))) || !latency)
+    return nullptr;
+  if (!latency->SupportsLowLatency()) {
+    latency->Release();
+    return nullptr;
+  }
+  return latency;
+}
 
 // DXGI's adapters, in its order; a GPU handle is an adapter's index + 1
 std::vector<DXGI_ADAPTER_DESC1> Adapters() {
@@ -516,13 +532,15 @@ NVAPI_EXPORT NvAPI_GPU_GetLogicalGpuInfo(NvLogicalGpuHandle hLogicalGpu, NV_LOGI
   return NVAPI_OK;
 }
 
-// Reflex: no low-latency mode, markers accepted
+// Reflex. The device a game hands over is DXVK's or VKD3D-Proton's, and both carry ID3DLowLatencyDevice, which is
+// VK_NV_low_latency2 underneath: Metal Reflex in MetalVulkan's MoltenVK. A device without it (or a driver without the
+// extension) gets what there was before: the calls succeed and nothing is paced.
 NVAPI_EXPORT NvAPI_D3D_GetSleepStatus(IUnknown *pDev, NV_GET_SLEEP_STATUS_PARAMS *pGetSleepStatusParams) {
   if (!pDev || !pGetSleepStatusParams)
     return NVAPI_INVALID_ARGUMENT;
   if (pGetSleepStatusParams->version != NV_GET_SLEEP_STATUS_PARAMS_VER1)
     return NVAPI_INCOMPATIBLE_STRUCT_VERSION;
-  pGetSleepStatusParams->bLowLatencyMode = false;
+  pGetSleepStatusParams->bLowLatencyMode = s_low_latency_mode.load();
   pGetSleepStatusParams->bFsVrr = false;
   pGetSleepStatusParams->bCplVsyncOn = false;
   pGetSleepStatusParams->sleepIntervalUs = 0;
@@ -533,13 +551,28 @@ NVAPI_EXPORT NvAPI_D3D_GetSleepStatus(IUnknown *pDev, NV_GET_SLEEP_STATUS_PARAMS
 NVAPI_EXPORT NvAPI_D3D_SetSleepMode(IUnknown *pDev, NV_SET_SLEEP_MODE_PARAMS *pSetSleepModeParams) {
   if (!pDev || !pSetSleepModeParams)
     return NVAPI_INVALID_ARGUMENT;
-  return pSetSleepModeParams->version == NV_SET_SLEEP_MODE_PARAMS_VER1 ? NVAPI_OK : NVAPI_INCOMPATIBLE_STRUCT_VERSION;
+  if (pSetSleepModeParams->version != NV_SET_SLEEP_MODE_PARAMS_VER1)
+    return NVAPI_INCOMPATIBLE_STRUCT_VERSION;
+  if (ID3DLowLatencyDevice *latency = LowLatency(pDev)) {
+    if (SUCCEEDED(latency->SetLatencySleepMode(pSetSleepModeParams->bLowLatencyMode,
+                                               pSetSleepModeParams->bLowLatencyBoost,
+                                               pSetSleepModeParams->minimumIntervalUs)))
+      s_low_latency_mode = pSetSleepModeParams->bLowLatencyMode != 0;
+    latency->Release();
+  }
+  return NVAPI_OK;
 }
 
 NVAPI_EXPORT NvAPI_D3D_SetLatencyMarker(IUnknown *pDev, NV_LATENCY_MARKER_PARAMS *pSetLatencyMarkerParams) {
   if (!pDev || !pSetLatencyMarkerParams)
     return NVAPI_INVALID_ARGUMENT;
-  return pSetLatencyMarkerParams->version == NV_LATENCY_MARKER_PARAMS_VER1 ? NVAPI_OK : NVAPI_INCOMPATIBLE_STRUCT_VERSION;
+  if (pSetLatencyMarkerParams->version != NV_LATENCY_MARKER_PARAMS_VER1)
+    return NVAPI_INCOMPATIBLE_STRUCT_VERSION;
+  if (ID3DLowLatencyDevice *latency = LowLatency(pDev)) {
+    latency->SetLatencyMarker(pSetLatencyMarkerParams->frameID, pSetLatencyMarkerParams->markerType);
+    latency->Release();
+  }
+  return NVAPI_OK;
 }
 
 // Reflex Sync, which Streamline's Frame Generation pacing (RSYNC) hands its queue timing to every frame: the timing is
@@ -565,7 +598,13 @@ NVAPI_EXPORT NvAPI_D3D12_NotifyOutOfBandCommandQueue(ID3D12CommandQueue *pComman
 }
 
 NVAPI_EXPORT NvAPI_D3D_Sleep(IUnknown *pDev) {
-  return pDev ? NVAPI_OK : NVAPI_INVALID_ARGUMENT;
+  if (!pDev)
+    return NVAPI_INVALID_ARGUMENT;
+  if (ID3DLowLatencyDevice *latency = LowLatency(pDev)) {
+    latency->LatencySleep();
+    latency->Release();
+  }
+  return NVAPI_OK;
 }
 
 NVAPI_EXPORT NvAPI_D3D_GetLatency(IUnknown *pDev, NV_LATENCY_RESULT_PARAMS *pGetLatencyParams) {
@@ -574,6 +613,37 @@ NVAPI_EXPORT NvAPI_D3D_GetLatency(IUnknown *pDev, NV_LATENCY_RESULT_PARAMS *pGet
   if (pGetLatencyParams->version != NV_LATENCY_RESULT_PARAMS_VER1)
     return NVAPI_INCOMPATIBLE_STRUCT_VERSION;
   memset(pGetLatencyParams->frameReport, 0, sizeof(pGetLatencyParams->frameReport));
+  if (ID3DLowLatencyDevice *latency = LowLatency(pDev)) {
+    // static: 13 KB, and games ask from one thread, every frame
+    static D3D_LOW_LATENCY_RESULTS results;
+    static std::mutex results_lock;
+    std::lock_guard<std::mutex> lock(results_lock);
+    memset(&results, 0, sizeof(results));
+    results.version = 1;
+    if (SUCCEEDED(latency->GetLatencyInfo(&results))) {
+      for (unsigned i = 0; i < 64; i++) {
+        const D3D_LOW_LATENCY_FRAME_REPORT &from = results.frameReports[i];
+        auto &to = pGetLatencyParams->frameReport[i];
+        to.frameID = from.frameID;
+        to.inputSampleTime = from.inputSampleTime;
+        to.simStartTime = from.simStartTime;
+        to.simEndTime = from.simEndTime;
+        to.renderSubmitStartTime = from.renderSubmitStartTime;
+        to.renderSubmitEndTime = from.renderSubmitEndTime;
+        to.presentStartTime = from.presentStartTime;
+        to.presentEndTime = from.presentEndTime;
+        to.driverStartTime = from.driverStartTime;
+        to.driverEndTime = from.driverEndTime;
+        to.osRenderQueueStartTime = from.osRenderQueueStartTime;
+        to.osRenderQueueEndTime = from.osRenderQueueEndTime;
+        to.gpuRenderStartTime = from.gpuRenderStartTime;
+        to.gpuRenderEndTime = from.gpuRenderEndTime;
+        to.gpuActiveRenderTimeUs = from.gpuActiveRenderTimeUs;
+        to.gpuFrameTimeUs = from.gpuFrameTimeUs;
+      }
+    }
+    latency->Release();
+  }
   return NVAPI_OK;
 }
 

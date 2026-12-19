@@ -1,3 +1,8 @@
+fd783b0d Builds for the iOS Simulator: no texture view pools there
+2969ed75 Binding a descriptor set that has no implicit data skips the walk over the stages
+6607e11a Builds for iOS: no libproc or mach_vm there, and MetalFX linked into the framework
+c98d8c73 Metal Reflex: the sleep returns at once and signals later, waits end on time, and METALSHARP_REFLEX=off
+da7b76ab Metal Reflex: VK_NV_low_latency2, and the same pacing forced by METALSHARP_REFLEX
 378fa245 Acceleration structures with empty geometries whose addresses are null
 959745a7 The driver's name on the Metal HUD
 570c2852 Present waits for shader writes to the drawable, and a MetalFX scale from vkCmdPipelineBarrier

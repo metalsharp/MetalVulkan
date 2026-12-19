@@ -5,6 +5,7 @@ that change each. Every switch below is optional: the defaults are what the runt
 
 - [Configuration files](#configuration-files)
 - [MetalFX and DLSS](#metalfx-and-dlss)
+- [Metal Reflex](#metal-reflex)
 - [Pipeline compilation](#pipeline-compilation)
 - [Caches and recovery](#caches-and-recovery)
 - [Memory budget](#memory-budget)
@@ -65,6 +66,33 @@ MetalFX's temporal scaler is made without stopping the queue.
 | `MVK_CONFIG_METALFX_SYNCHRONOUS_INIT=1` | Wait for MetalFX's temporal scaler to be made. |
 | `METALSHARP_VULKAN_DLSS=1` | Offer DLSS Super Resolution and Ray Reconstruction to Vulkan programs. |
 | `MVK_CONFIG_METALFX_OUTPUT_MOTION=1` | Let MetalFX take output-resolution motion vectors itself (macOS 27), instead of a downscale pass. |
+
+## Metal Reflex
+
+A game that the GPU limits runs ahead of it: it simulates and submits the next frame while the GPU still draws the
+last one, so each frame waits, finished, in a queue, and what it shows is older by that wait. Metal Reflex starts each
+frame later, just late enough that its work arrives as the GPU becomes free. The frame rate stays what the GPU gives;
+the input a frame was built from is newer.
+
+It is `VK_NV_low_latency2` in MoltenVK, which is what NVIDIA Reflex is on Vulkan. DXVK and VKD3D-Proton use it for a
+game's own Reflex setting, which reaches them through the package's NVAPI (`NvAPI_D3D_SetSleepMode`, `_Sleep`,
+`_SetLatencyMarker`, `_GetLatency`); a Vulkan game uses the extension itself. MoltenVK measures the GPU time of each
+frame from its command buffers and the time the game needs to make one, and ends each sleep at "GPU free" minus
+"time to make a frame". The frame limit of a sleep mode (`minimumIntervalUs`) holds to a tenth of a millisecond.
+
+Boost: Apple GPUs have no clock for a driver to hold high, which is what NVIDIA's boost does. Here it asks macOS for
+exact timers and the fastest scheduling for the game (latency and throughput tier 0), and spends the last fifth of a
+millisecond of each sleep on the clock.
+
+`tests/vk/reflex.c` is a GPU-bound program with a queue of three frames: on an M-series GPU its frames went from
+18.6 ms to 8.0 ms between the start of the simulation and the end of the GPU's work, at the same frame rate.
+
+| Variable | Effect |
+| --- | --- |
+| `METALSHARP_REFLEX=1` | Pace every program, whether it asks or not (`2`: with boost). A program's own sleep mode then decides instead. |
+| `METALSHARP_REFLEX=off` | Take no program's low latency mode. |
+| `METALSHARP_REFLEX_FPS=<n>` | A frame limit for every program, with or without the mode. |
+| `METALSHARP_REFLEX_TRACE=1` | Log each sleep: how long it was and how late it ended. |
 
 ## Pipeline compilation
 
