@@ -1,6 +1,6 @@
 #!/bin/bash
 # Puts MoltenVK's external libraries (SPIRV-Cross, SPIRV-Tools) for one platform where MoltenVK links them:
-#   scripts/moltenvk-ext-xcframeworks.sh macos|ios
+#   scripts/moltenvk-ext-xcframeworks.sh macos|ios|iossim
 # The libraries are those built by scripts/build-moltenvk.sh --externals (macOS) and
 # scripts/build-moltenvk-ios.sh --externals (iOS), which stay in Xcode's derived data. MoltenVK's own packaging keeps
 # only the platform built last, which leaves the other platform's next build without its libraries, so each build
@@ -13,7 +13,8 @@ T="${TMPDIR:-/tmp}"
 case "$1" in
     macos) dir="$T/metalsharp-moltenvk-dd-ext/Build/Products/Release" ;;
     ios) dir="$T/metalsharp-moltenvk-ios-dd-ext/Build/Products/Release-iphoneos" ;;
-    *) echo "usage: $0 macos|ios"; exit 1 ;;
+    iossim) dir="$T/metalsharp-moltenvk-ios-dd-sim-ext/Build/Products/Release-iphonesimulator" ;;
+    *) echo "usage: $0 macos|ios|iossim"; exit 1 ;;
 esac
 mkdir -p "$DEST"
 for lib in SPIRVCross SPIRVTools; do

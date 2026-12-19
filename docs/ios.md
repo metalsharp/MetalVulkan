@@ -12,6 +12,9 @@ scripts/build-moltenvk-ios.sh --externals   # the first time, and after changing
 scripts/build-moltenvk-ios.sh
 ```
 
+For the iOS Simulator on Apple silicon, give both `--simulator` first: `scripts/build-moltenvk-ios.sh --simulator --externals`.
+The result is in `artifacts/mvk-ios-sim`, laid out the same way.
+
 It needs an Xcode with the iOS SDK (set `DEVELOPER_DIR` if it is not the selected one) and the sources of
 `scripts/fetch-sources.sh`. The results are in `artifacts/mvk-ios`:
 
@@ -34,8 +37,22 @@ either order.
   another process there; an iOS app has no other process to hand it to.
 - **Placed mappings** (`VK_EXT_map_memory_placed`) use `vm_remap`, iOS's name for the same call.
 
+## The Simulator
+
+The Simulator's GPU is not the device's: it reports Metal's oldest iOS feature level, and has no MetalFX, no ray
+tracing, no mesh shaders and no subgroup operations beyond the simplest. The Simulator build says so through Vulkan's
+features and extensions, so an app that asks before it uses them runs there. It is for trying an app's Vulkan start-up
+and plain rendering, not for judging what a device does.
+
 ## What has been checked
 
-The build completes and links for `arm64-apple-ios17.0` with Xcode 27.3 and its iOS 27.3 SDK, and the framework
+The device build completes and links for `arm64-apple-ios17.0` with Xcode 27.3 and its iOS 27.3 SDK, and the framework
 exports the Vulkan entry points (571, among them `vkCreateMetalSurfaceEXT`, `vkCreateRayTracingPipelinesKHR` and
-`vkLatencySleepNV`). It has not been run on a device or in the Simulator: nothing here says how it behaves there.
+`vkLatencySleepNV`). It has not been run on a device.
+
+The Simulator build has been run in an iPhone 17 Simulator (iOS 27.3), with this repository's own tests built for it:
+the instance and the device are created, `descpool`, `clearatt` and `unused` pass (descriptor pools, clears and draws
+read back), and `reflex` holds a frame limit of 20 at 20.0 fps. Tests that need what the Simulator's GPU lacks stop
+where they should: `vkCreateDevice` answers `VK_ERROR_FEATURE_NOT_PRESENT`, and a compute shader with subgroup
+shuffles does not compile. `reflex`'s check that low latency mode shortens the latency fails there (3.1 ms either
+way: nothing queues up in the Simulator).
