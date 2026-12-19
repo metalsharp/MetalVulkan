@@ -1,3 +1,4 @@
+2969ed75 Binding a descriptor set that has no implicit data skips the walk over the stages
 6607e11a Builds for iOS: no libproc or mach_vm there, and MetalFX linked into the framework
 c98d8c73 Metal Reflex: the sleep returns at once and signals later, waits end on time, and METALSHARP_REFLEX=off
 da7b76ab Metal Reflex: VK_NV_low_latency2, and the same pacing forced by METALSHARP_REFLEX
