@@ -1,0 +1,56 @@
+name: NGX core
+
+# Only the lane's NGX core and NVAPI for x86_64 (scripts/build-ngx-x86_64.sh), nvngx.dll signed with the NGX key, on Linux,
+# whose runners start at once. The release workflow builds the same with everything else.
+
+on:
+  push:
+    branches: ['fix/frame-generation-ui']
+    paths: ['ngx/**', 'scripts/build-ngx-x86_64.sh', '.github/workflows/ngx-core.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LLVM_MINGW_VERSION: '20261020'
+
+jobs:
+  core:
+    name: NGX core x86_64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y meson ninja-build python3 osslsigncode
+          curl -fsSL -o "$RUNNER_TEMP/llvm-mingw.tar.xz" \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_VERSION/llvm-mingw-$LLVM_MINGW_VERSION-ucrt-ubuntu-22.04-x86_64.tar.xz"
+          tar -xf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP"
+          echo "LLVM_MINGW=$RUNNER_TEMP/llvm-mingw-$LLVM_MINGW_VERSION-ucrt-ubuntu-22.04-x86_64" >> "$GITHUB_ENV"
+          # fetch-sources.sh commits the patches it applies
+          git config --global user.name "MetalSharp"
+          git config --global user.email "metalsharp@users.noreply.github.com"
+
+      - name: Sources
+        run: bash scripts/fetch-sources.sh vkd3d-proton nvapi
+
+      - name: Build
+        env:
+          NGX_SIGNING_KEY: ${{ secrets.NGX_SIGNING_KEY }}
+        run: |
+          [ -n "$NGX_SIGNING_KEY" ] || { echo "::error::NGX_SIGNING_KEY is not set"; exit 1; }
+          export NGX_SIGNING_KEY_FILE="$RUNNER_TEMP/ngx-key.pem"
+          trap 'rm -f "$NGX_SIGNING_KEY_FILE"' EXIT
+          (umask 077; printf '%s\n' "$NGX_SIGNING_KEY" > "$NGX_SIGNING_KEY_FILE")
+          bash scripts/build-ngx-x86_64.sh
+          osslsigncode verify -CAfile ngx/signing/mullion-ngx.pem -in artifacts/build/ngx/x86_64-windows/nvngx.dll > /dev/null
+          (cd artifacts/build/ngx/x86_64-windows && sha256sum *.dll | tee SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ngx-core-x86_64
+          path: artifacts/build/ngx/x86_64-windows/
+          if-no-files-found: error
