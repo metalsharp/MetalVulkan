@@ -82,8 +82,11 @@ VKD3D-Proton or DXVK 3. Wine opens Vulkan lazily, at a process's first Vulkan or
 loads `metalvulkan.dll`, and `metalvulkan.so` changes what Wine reads when it opens Vulkan:
 
 - `VK_DRIVER_FILES` points Wines that use the Khronos Vulkan loader (Gcenx's) at MetalVulkan's MoltenVK manifest.
-- `CX_LIBVULKAN` gives CrossOver's `win32u` MetalVulkan's `libMoltenVK.dylib`. CrossOver opens that library only
-  when the process's graphics backend is `wined3d`, so `CX_ACTIVE_GRAPHICS_BACKEND` is set to that.
+- `CX_LIBVULKAN` gives the `win32u` of CrossOver, and of Wines built from its sources (WineCX, as in Bridgeplay),
+  `metalvulkan.so`, which hands out the functions of MetalVulkan's `libMoltenVK.dylib`. They open that library only
+  when the process's graphics backend is `wined3d`, so `CX_ACTIVE_GRAPHICS_BACKEND` is set to that, also when it was
+  unset. `metalvulkan.so` stands in between because these Wines call `vkGetPhysicalDeviceProperties2` on a Vulkan 1.0
+  instance, which has it only as `vkGetPhysicalDeviceProperties2KHR`; 32-bit programs hung there.
 - `MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING=1` turns on ray tracing, which feature level 12_2 and DXR 1.1 need.
 
 VKD3D-Proton's `d3d12core.dll` imports DXVK's `dxgi.dll`, so Direct3D 12 goes through the same step. Processes that
