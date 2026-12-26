@@ -1,4 +1,4 @@
-/* openorder.c: which MoltenVK a Wine runs on, by when metalvulkan.so is loaded. Run by tests/shim/run.sh.
+/* openorder.c: which MoltenVK a Wine runs on, by when metalvulkan.so is loaded. Run by tests/openorder/run.sh.
  *
  *   openorder CASE METALVULKAN WINE_DRIVER OUR_DRIVER
  *

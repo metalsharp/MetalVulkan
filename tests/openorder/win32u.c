@@ -1,4 +1,4 @@
-/* A stand-in for Wine's win32u.so, for tests/shim/run.sh: it opens a Vulkan driver once and keeps its functions in
+/* A stand-in for Wine's win32u.so, for tests/openorder/run.sh: it opens a Vulkan driver once and keeps its functions in
  * static variables, as Wine 11's and 12's do, with an instance of its own for listing the GPUs. */
 #include <dlfcn.h>
 #include <vulkan/vulkan.h>

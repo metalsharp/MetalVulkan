@@ -267,10 +267,7 @@ static NTSTATUS init(void *args)
 {
     struct metalvulkan_init_params *params = args;
     char dir[PATH_MAX], moltenvk[PATH_MAX], manifest[PATH_MAX];
-    char why[256] = "";
-    const char *value, *other = NULL;
-    enum wine_driver state = NOT_OPENED;
-    uint32_t image = 0;
+    const char *value, *other;
     Dl_info info;
 
     apply_environment(params);
@@ -303,8 +300,12 @@ static NTSTATUS init(void *args)
         message(params, "no MoltenVK at %s", moltenvk);
         goto done;
     }
-    while (state == NOT_OPENED && (other = loaded_vulkan(moltenvk, &image)))
-        state = wine_driver(other, moltenvk, why, sizeof(why));
+
+    char why[256] = "";
+    uint32_t image = 0;
+    enum wine_driver state = NOT_OPENED;
+    while ((other = loaded_vulkan(moltenvk, &image)))
+        if ((state = wine_driver(other, moltenvk, why, sizeof(why))) != NOT_OPENED) break;
     if (state == FIXED)
     {
         params->status = METALVULKAN_TOO_LATE;

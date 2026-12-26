@@ -13,7 +13,7 @@ DXVK_COMMIT ?= 8f1e28deed3ad30802f7e1bdff428ec14e6e7817
 .PHONY: help tools docs-check env vkd3d moltenvk metal3 build flprobe stage ladder \
 	dxgi dxgi-probe dxgi-test dxgi-present-probe dxgi-present-test \
 	dxgi-lifecycle-probe dxgi-lifecycle-test dxgi-formats-probe \
-	dxgi-formats-test dxgi-sync-probe dxgi-sync-test package test clean shim shim-test install-test vk-test
+	dxgi-formats-test dxgi-sync-probe dxgi-sync-test package test clean shim install-test vk-test
 
 help:
 	@printf '%s\n' \
@@ -35,7 +35,6 @@ help:
 	  'make metal3      build MoltenVK with macOS 14 / Metal 3 compatibility target' \
 	  'make build       run both vkd3d and MoltenVK builds' \
 	  'make shim        build the Wine module for other Wines (metalvulkan.dll/.so)' \
-	  'make shim-test   check which MoltenVK the Wine module puts a process on (tests/shim)' \
 	  'make install-test build the install check (tests/install), run with tests/install/run.sh' \
 	  'make flprobe     compile the D3D12 feature-level probe' \
 	  'make stage       stage the matched D3D12 pair and MoltenVK ICD' \
@@ -137,9 +136,6 @@ build: vkd3d moltenvk
 
 shim:
 	@LLVM_MINGW="$(LLVM_MINGW)" bash scripts/build-shim.sh
-
-shim-test:
-	@bash tests/shim/run.sh
 
 install-test:
 	@LLVM_MINGW="$(LLVM_MINGW)" bash tests/install/build.sh
