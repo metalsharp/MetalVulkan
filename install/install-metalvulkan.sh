@@ -23,7 +23,7 @@
 #     d3d10core.dll, d3d9.dll, d3d8.dll and d7vk's ddraw.dll (64- and 32-bit), with native DLL overrides; the Wine's
 #     own ddraw.dll as ddraw_.dll, which d7vk hands DirectDraw to; and metalvulkan.dll
 #   MetalVulkan's Wine module: metalvulkan.dll (a Wine builtin) and metalvulkan.so, with MetalVulkan's MoltenVK
-#     beside it. DXVK loads it before Vulkan starts, and it points the Wine's Vulkan at that MoltenVK, with ray
+#     beside it. DXVK loads it as it starts, and it points the Wine's Vulkan at that MoltenVK, with ray
 #     tracing on (feature level 12_2). It goes into the Wine's lib/wine, or for CrossOver into
 #     ~/Library/Application Support/MetalVulkan/lib/wine, which the bottle's DllPath names, so CrossOver.app is left
 #     as it is. A CrossOver whose launcher ignores DllPath (CrossOver 27 Preview) gets it in its own lib/wine instead;
