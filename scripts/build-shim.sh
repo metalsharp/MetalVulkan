@@ -32,7 +32,7 @@ for path in sys.argv[1:]:
 PY
 for arch in x86_64:x86_64-unix arm64:aarch64-unix; do
     /usr/bin/clang -O2 -Wall -arch "${arch%%:*}" -mmacosx-version-min=11.0 -dynamiclib -fvisibility=hidden \
-        -install_name @rpath/metalvulkan.so -o "$OUT/${arch##*:}/metalvulkan.so" "$SRC/unix/metalvulkan_unix.c"
+        -install_name @rpath/metalvulkan.so -o "$OUT/${arch##*:}/metalvulkan.so" "$SRC"/unix/{metalvulkan_unix,wine_vulkan}.c
     codesign -f -s "${METALVULKAN_SIGN_IDENTITY:--}" "$OUT/${arch##*:}/metalvulkan.so" 2>/dev/null
 done
 echo "built MetalVulkan's Wine module into $OUT"

@@ -6,8 +6,9 @@
  * variables Wine's Vulkan reads when it does:
  *
  *   VK_DRIVER_FILES   Wines that open the Khronos Vulkan loader (Gcenx's builds), which reads the MoltenVK manifest
- *   CX_LIBVULKAN      CrossOver, whose win32u opens the library it names instead of its own libMoltenVK.dylib, when
- *                     CX_ACTIVE_GRAPHICS_BACKEND says wined3d (set so here)
+ *   CX_LIBVULKAN      CrossOver and Wines from its sources (WineCX), whose win32u opens the library it names instead
+ *                     of its own libMoltenVK.dylib, when CX_ACTIVE_GRAPHICS_BACKEND says wined3d (set so here). It
+ *                     names metalvulkan.so itself, which hands out MoltenVK's functions (wine_vulkan.c)
  *
  * and turns on MoltenVK's ray tracing pipelines, which Direct3D 12's feature level 12_2 needs. Wine opens Vulkan
  * lazily, at a process's first Vulkan or DXGI call, and MetalVulkan's DXGI, Direct3D 11 and 9 load metalvulkan.dll
@@ -112,7 +113,7 @@ static int metalsharp_wine(void)
 static NTSTATUS init(void *args)
 {
     struct metalvulkan_init_params *params = args;
-    char dir[PATH_MAX], moltenvk[PATH_MAX], manifest[PATH_MAX];
+    char module[PATH_MAX], dir[PATH_MAX], moltenvk[PATH_MAX], manifest[PATH_MAX];
     const char *value, *other;
     Dl_info info;
 
@@ -131,12 +132,13 @@ static NTSTATUS init(void *args)
         goto done;
     }
 
-    if (!dladdr((void *)init, &info) || !info.dli_fname || !realpath(info.dli_fname, dir))
+    if (!dladdr((void *)init, &info) || !info.dli_fname || !realpath(info.dli_fname, module))
     {
         params->status = METALVULKAN_NO_MOLTENVK;
         message(params, "can't find metalvulkan.so's own path");
         goto done;
     }
+    strcpy(dir, module);
     *strrchr(dir, '/') = 0;
     snprintf(moltenvk, sizeof(moltenvk), "%s/metalvulkan/libMoltenVK.dylib", dir);
     snprintf(manifest, sizeof(manifest), "%s/metalvulkan/MoltenVK_icd.json", dir);
@@ -154,18 +156,22 @@ static NTSTATUS init(void *args)
     }
 
     /* The Khronos loader (Gcenx's Wines) reads the manifests these name, instead of the Wine's own, at its first
-     * instance; CrossOver's win32u opens CX_LIBVULKAN instead of its libMoltenVK.dylib. */
+     * instance; CrossOver's win32u opens CX_LIBVULKAN instead of its libMoltenVK.dylib: this library, for the
+     * function that win32u wrongly asks of a Vulkan 1.0 instance (wine_vulkan.c). */
     setenv("VK_DRIVER_FILES", manifest, 1);
     setenv("VK_ICD_FILENAMES", manifest, 1);
     unsetenv("VK_ADD_DRIVER_FILES");
-    setenv("CX_LIBVULKAN", moltenvk, 1);
+    setenv("CX_LIBVULKAN", module, 1);
     /* CrossOver's win32u takes CX_LIBVULKAN only when the backend its compatibility database chose at the process's
      * start is wined3d, Wine's own Direct3D; for D3DMetal, DXMT or DXVK it opens its own MoltenVK. This process
-     * runs MetalVulkan's Direct3D instead of any of them, so it is told so. (win32u reads this again only to answer
-     * D3DMetal's own adapter query, which MetalVulkan doesn't make.) */
-    if ((value = getenv("CX_ACTIVE_GRAPHICS_BACKEND")) && strcmp(value, "wined3d"))
+     * runs MetalVulkan's Direct3D instead of any of them, so it is told so. WineCX has no such database: there the
+     * variable is unset unless a launcher sets it, and win32u then opens its own MoltenVK too. (win32u reads this
+     * again only to answer D3DMetal's own adapter query, which MetalVulkan doesn't make, and where unset and wined3d
+     * are the same. Other Wines don't read it.) */
+    value = getenv("CX_ACTIVE_GRAPHICS_BACKEND");
+    if (!value || strcmp(value, "wined3d"))
     {
-        setenv("METALVULKAN_CX_GRAPHICS_BACKEND", value, 1);
+        if (value) setenv("METALVULKAN_CX_GRAPHICS_BACKEND", value, 1);
         setenv("CX_ACTIVE_GRAPHICS_BACKEND", "wined3d", 1);
     }
     /* Ray tracing pipelines: D3D12 feature level 12_2 and DXR 1.1 */
