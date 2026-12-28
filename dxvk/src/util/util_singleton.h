@@ -20,9 +20,12 @@ public:
   Rc<T> acquire(Args... constantArgs) {
     std::lock_guard lock(m_mutex);
 
-    if (!(m_useCount++))
+    // Counted only once it exists: if T's constructor throws, the
+    // next call tries again instead of returning a null object
+    if (!m_useCount)
       m_object = new T(constantArgs...);
 
+    m_useCount++;
     return m_object;
   }
 

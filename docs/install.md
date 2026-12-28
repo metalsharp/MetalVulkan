@@ -78,7 +78,7 @@ METALVULKAN_DEBUG=1 "/Applications/CrossOver Preview.app/Contents/SharedSupport/
 ### How it works without changing Wine
 
 MetalSharp Wine is set up for MetalVulkan's MoltenVK. Other Wines open their own MoltenVK, which can't run
-VKD3D-Proton or DXVK 3. Wine opens Vulkan lazily, at a process's first Vulkan or DXGI call. Before that call, DXVK
+VKD3D-Proton or DXVK 3. Wine opens Vulkan lazily, mostly at a process's first Vulkan or DXGI call. Before that, DXVK
 loads `metalvulkan.dll`, and `metalvulkan.so` changes what Wine reads when it opens Vulkan:
 
 - `VK_DRIVER_FILES` points Wines that use the Khronos Vulkan loader (Gcenx's) at MetalVulkan's MoltenVK manifest.
@@ -90,8 +90,14 @@ loads `metalvulkan.dll`, and `metalvulkan.so` changes what Wine reads when it op
 - `MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING=1` turns on ray tracing, which feature level 12_2 and DXR 1.1 need.
 
 VKD3D-Proton's `d3d12core.dll` imports DXVK's `dxgi.dll`, so Direct3D 12 goes through the same step. Processes that
-don't load MetalVulkan's DLLs keep the Wine's own Vulkan. If a process had already opened another Vulkan driver, the
-module changes nothing and prints why on stderr.
+don't load MetalVulkan's DLLs keep the Wine's own Vulkan.
+
+Wine can also open Vulkan before that: its `win32u` lists the GPUs through it when a process has to read the displays
+anew, and a program that loads Direct3D late (Steam) may have come to that. If `win32u` already runs on the Wine's own
+`libMoltenVK.dylib`, the module gives it MetalVulkan's instead, for every Vulkan instance made from then on. This works
+with Wines that keep their Vulkan driver as Wine 11 and 12 and CrossOver 26 do. macOS may then print that a class
+(`MVKBlockObserver`) is in both libraries, which is harmless. In an older Wine, or one that has opened the Khronos
+Vulkan loader, the module changes nothing and prints why on stderr; Direct3D then reports that it has no device.
 
 ### Settings
 

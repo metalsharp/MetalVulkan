@@ -10,9 +10,11 @@
  *                     of its own libMoltenVK.dylib, when CX_ACTIVE_GRAPHICS_BACKEND says wined3d (set so here). It
  *                     names metalvulkan.so itself, which hands out MoltenVK's functions (wine_vulkan.c)
  *
- * and turns on MoltenVK's ray tracing pipelines, which Direct3D 12's feature level 12_2 needs. Wine opens Vulkan
- * lazily, at a process's first Vulkan or DXGI call, and MetalVulkan's DXGI, Direct3D 11 and 9 load metalvulkan.dll
- * before theirs, so this runs first. If another driver is already loaded, it changes nothing and says so.
+ * and turns on MoltenVK's ray tracing pipelines, which Direct3D 12's feature level 12_2 needs. MetalVulkan's DXGI,
+ * Direct3D 11 and 9 load metalvulkan.dll before they open Vulkan, so this mostly runs first. Not always: Wine opens
+ * Vulkan by itself when a process has to list the displays and their GPUs, which a program that makes windows before
+ * it loads a Direct3D DLL can come to first. Then win32u is given MetalVulkan's MoltenVK in place of the Wine's own
+ * (see "When Wine has opened its MoltenVK already"). Where that can't be, it changes nothing and says so.
  *
  * The files beside this library:
  *
@@ -29,6 +31,8 @@
 #include <dlfcn.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
+#include <mach-o/getsect.h>
+#include <mach-o/loader.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,12 +88,12 @@ static void apply_environment(const struct metalvulkan_init_params *params)
     }
 }
 
-/* The Vulkan driver or loader this process has already opened, other than ours, if any. */
-static const char *loaded_vulkan(const char *ours)
+/* The Vulkan drivers and loaders this process has loaded, other than ours: the next one from *image on, if any. */
+static const char *loaded_vulkan(const char *ours, uint32_t *image)
 {
-    for (uint32_t i = 0, count = _dyld_image_count(); i < count; i++)
+    for (uint32_t count = _dyld_image_count(); *image < count;)
     {
-        const char *path = _dyld_get_image_name(i), *base;
+        const char *path = _dyld_get_image_name((*image)++), *base;
         if (!path) continue;
         base = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
         if (strncmp(base, "libMoltenVK", 11) && strncmp(base, "libvulkan", 9)) continue;
@@ -97,6 +101,156 @@ static const char *loaded_vulkan(const char *ours)
         return path;
     }
     return NULL;
+}
+
+/* When Wine has opened its MoltenVK already
+ *
+ * Wine 11 and 12 (and CrossOver 26) open Vulkan once in a process, in win32u.so, and keep a few of the driver's
+ * functions in static variables there and in winevulkan.so. Every instance starts from those: vkCreateInstance makes
+ * it, vkGetInstanceProcAddr and vkGetDeviceProcAddr find its functions, which are kept with it. So a process moves to
+ * MetalVulkan's MoltenVK when those variables get its functions instead. An instance made before (win32u's own, which
+ * lists the GPUs) keeps the driver that made it, and that driver stays loaded. */
+typedef void (*function_t)(void);
+typedef function_t (*get_proc_addr_t)(void *handle, const char *name);
+
+enum { INSTANCE_PROC, DEVICE_PROC };
+static struct
+{
+    const char *name;
+    function_t wine, ours;
+} functions[] =
+{
+    { "vkGetInstanceProcAddr" }, { "vkGetDeviceProcAddr" },
+    { "vkCreateInstance" }, { "vkEnumerateInstanceVersion" },
+    { "vkEnumerateInstanceExtensionProperties" }, { "vkEnumerateInstanceLayerProperties" },
+};
+#define FUNCTION_COUNT (sizeof(functions) / sizeof(functions[0]))
+
+/* Whether an instance or a device is of MetalVulkan's MoltenVK. A handle points to the Vulkan loader's word, then to
+ * MoltenVK's object, whose table of virtual functions lies in the library that made it. */
+static int is_ours(void *handle)
+{
+    void **object = ((void **)handle)[1];
+    Dl_info made_by, ours;
+    return object && dladdr(*object, &made_by) && dladdr((void *)functions[INSTANCE_PROC].ours, &ours) &&
+           made_by.dli_fbase == ours.dli_fbase;
+}
+
+static function_t get_instance_proc_addr(void *instance, const char *name)
+{
+    function_t get = !instance || is_ours(instance) ? functions[INSTANCE_PROC].ours : functions[INSTANCE_PROC].wine;
+    return ((get_proc_addr_t)get)(instance, name);
+}
+
+static function_t get_device_proc_addr(void *device, const char *name)
+{
+    function_t get = !device || is_ours(device) ? functions[DEVICE_PROC].ours : functions[DEVICE_PROC].wine;
+    return ((get_proc_addr_t)get)(device, name);
+}
+
+/* Calls visit for each word of the variables of the unix libraries in which a Wine keeps its Vulkan driver. */
+static void each_variable(void (*visit)(function_t *word, void *arg), void *arg)
+{
+    for (uint32_t i = 0, count = _dyld_image_count(); i < count; i++)
+    {
+        const char *path = _dyld_get_image_name(i), *base = path ? strrchr(path, '/') : NULL;
+        const struct mach_header_64 *header = (const struct mach_header_64 *)_dyld_get_image_header(i);
+        const struct load_command *command;
+
+        if (!base || !header) continue;
+        if (strcmp(base, "/win32u.so") && strcmp(base, "/winevulkan.so") && strcmp(base, "/winemac.so")) continue;
+        command = (const struct load_command *)(header + 1);
+        for (uint32_t c = 0; c < header->ncmds; c++)
+        {
+            const struct segment_command_64 *segment = (const struct segment_command_64 *)command;
+            command = (const struct load_command *)((const char *)command + command->cmdsize);
+            if (segment->cmd != LC_SEGMENT_64 || strcmp(segment->segname, "__DATA")) continue;
+            function_t *word = (function_t *)(segment->vmaddr + _dyld_get_image_vmaddr_slide(i));
+            function_t *end = word + segment->vmsize / sizeof(*word);
+            for (; word < end; word++) visit(word, arg);
+        }
+    }
+}
+
+struct library_code
+{
+    uintptr_t start, end;
+    int held;            /* how many of its functions Wine holds */
+    const char *other;   /* one that isn't in functions[] */
+};
+
+static void count_held(function_t *word, void *arg)
+{
+    struct library_code *code = arg;
+    uintptr_t value = (uintptr_t)*word;
+    Dl_info info;
+
+    if (value < code->start || value >= code->end) return;
+    code->held++;
+    for (size_t i = 0; i < FUNCTION_COUNT; i++) if (*word == functions[i].wine) return;
+    code->other = dladdr((void *)value, &info) && info.dli_sname ? info.dli_sname : "an unnamed function";
+}
+
+static void replace_held(function_t *word, void *arg)
+{
+    for (size_t i = 0; i < FUNCTION_COUNT; i++)
+        if (*word && *word == functions[i].wine)
+        {
+            __atomic_store_n(word, i == INSTANCE_PROC ? (function_t)get_instance_proc_addr :
+                                   i == DEVICE_PROC ? (function_t)get_device_proc_addr : functions[i].ours,
+                             __ATOMIC_RELEASE);
+            return;
+        }
+}
+
+enum wine_driver
+{
+    NOT_OPENED,    /* the library is loaded, but not by Wine's Vulkan, which will open what the variables name */
+    REPLACEABLE,   /* Wine's Vulkan runs on it, and can be given MetalVulkan's (use_ours) */
+    FIXED,         /* Wine's Vulkan runs on it, and stays there */
+};
+
+/* What Wine does with a Vulkan library this process has loaded. why gets the reason for FIXED. */
+static enum wine_driver wine_driver(const char *path, const char *ours, char *why, size_t why_size)
+{
+    void *library = dlopen(path, RTLD_NOW | RTLD_NOLOAD), *replacement;
+    struct library_code code = { 0 };
+    unsigned long size = 0;
+    Dl_info info;
+
+    for (size_t i = 0; i < FUNCTION_COUNT; i++)
+        functions[i].wine = library ? (function_t)dlsym(library, functions[i].name) : NULL;
+    if (!functions[INSTANCE_PROC].wine) return NOT_OPENED;   /* win32u needs it of a driver */
+    if (dladdr((void *)functions[INSTANCE_PROC].wine, &info))
+        code.start = (uintptr_t)getsegmentdata(info.dli_fbase, "__TEXT", &size);
+    code.end = code.start + size;
+    each_variable(count_held, &code);
+    if (!code.held) return NOT_OPENED;
+
+    /* A Vulkan loader finds its drivers itself, and has instance extensions of its own that Wine now counts on */
+    if (strncmp(strrchr(path, '/') ? strrchr(path, '/') + 1 : path, "libMoltenVK", 11))
+        snprintf(why, why_size, "it is a Vulkan loader");
+    /* Older Wines keep functions that work on the instances and devices themselves, which can't be of two drivers */
+    else if (code.other)
+        snprintf(why, why_size, "Wine holds its %s", code.other);
+    else if (!(replacement = dlopen(ours, RTLD_NOW | RTLD_LOCAL)))
+        snprintf(why, why_size, "%s", dlerror());
+    else
+    {
+        for (size_t i = 0; i < FUNCTION_COUNT; i++)
+            if (!(functions[i].ours = (function_t)dlsym(replacement, functions[i].name)))
+            {
+                snprintf(why, why_size, "%s has no %s", ours, functions[i].name);
+                return FIXED;
+            }
+        return REPLACEABLE;
+    }
+    return FIXED;
+}
+
+static void use_ours(void)
+{
+    each_variable(replace_held, NULL);
 }
 
 /* MetalSharp Wine runs MetalVulkan itself, with its own MoltenVK and settings. */
@@ -148,10 +302,17 @@ static NTSTATUS init(void *args)
         message(params, "no MoltenVK at %s", moltenvk);
         goto done;
     }
-    if ((other = loaded_vulkan(moltenvk)))
+
+    char why[256] = "";
+    uint32_t image = 0;
+    enum wine_driver state = NOT_OPENED;
+    while ((other = loaded_vulkan(moltenvk, &image)))
+        if ((state = wine_driver(other, moltenvk, why, sizeof(why))) != NOT_OPENED) break;
+    if (state == FIXED)
     {
         params->status = METALVULKAN_TOO_LATE;
-        message(params, "this process already opened %s, so it keeps that Vulkan driver", other);
+        message(params, "this process already opened %s, so it keeps that Vulkan driver (%s): MetalVulkan's Direct3D "
+                "can't start here unless that driver can run it", other, why);
         goto done;
     }
 
@@ -178,7 +339,8 @@ static NTSTATUS init(void *args)
     setenv("MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING", "1", 0);
 
     params->status = METALVULKAN_CONFIGURED;
-    message(params, "Vulkan runs on %s", moltenvk);
+    if (state == REPLACEABLE) use_ours();
+    message(params, "Vulkan runs on %s%s%s", moltenvk, other ? ", in place of " : "", other ? other : "");
 
 done:
     if (debug() || params->status == METALVULKAN_TOO_LATE)
