@@ -38,7 +38,9 @@ that DXGI shows an NVIDIA GPU: uncomment the `dxgi.customVendorId = 10de` lines 
 `[Game.exe]` section.
 
 Ray Reconstruction and Frame Generation need the game to ship `nvngx_dlssd.dll` and `nvngx_dlssg.dll`, as on Windows.
-Frame Generation needs macOS 27.
+Frame Generation needs macOS 27. It makes its frames of the game's frame without UI and the frame as presented, so all
+that the game draws over the first, and does to the scene behind a menu, is in the frames between too. Without a frame
+without UI it uses the frame as presented.
 
 Vulkan programs get Super Resolution and Ray Reconstruction with `METALSHARP_VULKAN_DLSS=1`, which is how RTX Remix
 (Vulkan on ARM64 and x86_64) uses them. Wine then loads the NGX core when the program makes its Vulkan instance, and
@@ -100,14 +102,16 @@ millisecond of each sleep on the clock.
 
 Creating a pipeline returns once its shaders are converted. Metal compiles it meanwhile, started from the creating
 thread and finished by its completion handler, so no thread waits for it; the first draw or dispatch that uses the
-pipeline waits if it isn't done.
+pipeline waits if it isn't done. Metal is given as many compiles as it runs at a time and the rest wait their turn in
+MoltenVK, where a pipeline that commands are recorded with goes first and one that was destroyed goes last.
 
 | Variable | Effect |
 | --- | --- |
 | `MVK_CONFIG_DEFERRED_PIPELINES=0` | Compile in the creating call instead. |
 | `MVK_CONFIG_PARALLEL_STAGE_COMPILE=0` | Compile a pipeline's fragment shader after its vertex shader, instead of alongside it on one of MoltenVK's stage compile threads (2 to 8, half the CPU cores). A fragment shader no thread has started yet when the pipeline needs it compiles on the creating thread. |
 | `MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION=0` | Don't have Metal compile with as many threads as the machine has (the default). |
-| `MVK_CONFIG_PIPELINE_COMPILE_WAIT_LIMIT=s` | How long a draw or dispatch waits for its pipeline's compile before it is skipped (default 30 s; `0` waits for ever). Waits are logged at 2 and 10 s and counted, with a summary at exit. |
+| `MVK_CONFIG_PIPELINE_COMPILE_WAIT_LIMIT=s` | How long a draw or dispatch waits for its pipeline's compile before it is skipped (default 30 s; `0` waits for ever). Later ones are skipped without a wait until the compile is done. Waits are logged at 2 and 10 s and counted, with a summary at exit. |
+| `MVK_CONFIG_PIPELINE_COMPILES_AT_ONCE=n` | Give Metal at most n compiles at a time (default: as many as Metal says it runs). |
 
 ### DXVK pipeline replay
 
@@ -124,8 +128,8 @@ the pipelines it lists. DXVK's log ends with how many pipelines replay built and
 ## Caches and recovery
 
 MoltenVK keeps each game's pipeline cache (`<app>-<key>.mvkpc`), Metal binary archive and converted shaders
-(`<app>.msc/`) in `~/Library/Caches/MoltenVK`. The pipeline cache ends with a checksum and is written through
-`F_FULLFSYNC` before it replaces the old one; one that fails its checksum is renamed `.damaged` and rebuilt. Once a
+(`<app>.msc/`) in `~/Library/Caches/MoltenVK`. The pipeline cache ends with a checksum and is written before
+it replaces the old one, in that order on the disk too (`F_BARRIERFSYNC`); one that fails its checksum is renamed `.damaged` and rebuilt. Once a
 launch, in the background, pipeline caches of other MoltenVK builds unused for 3 days and binary archives of other
 macOS builds are removed, and `<app>.msc/` is cut back to 384 MB when it passes 512 MB, the files used longest ago
 first.
@@ -133,8 +137,10 @@ first.
 The binary archive is a set of files, `<app>-<macOS build>-s<n>-<gpu>.metalarchive`, one for each time it is written
 (soon after the first pipelines, then 30 seconds later at the earliest, the wait doubling up to 30 minutes, and at
 exit). Metal fails to write an archive a second time once it holds two pipelines that share a shader, and drops what
-was added in between, so no archive is written twice. All of a game's files are read at launch; past 256 files or
-1 GB the smallest, then the oldest, are removed. The working folders Metal's archiver leaves behind at each write
+was added in between, so no archive is written twice. All of a game's files are opened at launch, on other threads;
+the first pipeline waits for them. Past 256 files or 1 GB the smallest, then the oldest, are removed. Metal keeps an
+open archive in memory, so once fewer than 8 pipelines were made in each 3 seconds for half a minute the files are let
+go of, and they are opened again when 64 are made in 3 seconds, as when a level loads. The working folders Metal's archiver leaves behind at each write
 (`com.apple.gpuarchiver/gpuarchiver-*` in the user's cache folder, under the app's bundle identifier) are removed
 once they are an hour old.
 
@@ -145,6 +151,7 @@ the game's caches are set aside (renamed `.quarantine`) and built again.
 | Variable | Effect |
 | --- | --- |
 | `MVK_CONFIG_PIPELINE_CACHE_PRUNE=0` | Never remove old caches. |
+| `MVK_CONFIG_BINARY_ARCHIVE_KEEP=s` | How long the binary archive's files stay in memory while hardly any pipeline is made (default 30 s; `0` keeps them). |
 | `MVK_CONFIG_MSC_QUARANTINE=0` | Convert every shader, whatever happened to it before. |
 | `METALSHARP_SAFE_MODE=0` | Never set a game's caches aside. |
 | `MVK_CONFIG_GPU_ERROR_BUDGET=n` | Carry on after up to n page faults, timeouts or out-of-memory errors of a command buffer in 10 s, instead of losing the device at the first (default 0). |
@@ -199,8 +206,12 @@ to SPIR-V first.
 ### Disk cache
 
 Converted shaders are kept on disk beside MoltenVK's pipeline cache (`<app>.msc/`, one file each), so a relaunch
-converts none of them again, even after a macOS update. The converter targets the GPU's Apple family and the running
-macOS.
+converts none of them again, even after a macOS update or after the same converter was installed again. The converter
+targets the GPU's Apple family and the running macOS. The libraries are mapped from these files, and one that no
+pipeline is being made of is let go of, so they take little memory.
+
+A pixel shader that writes the depth, in a pipeline without a depth attachment, is converted a second time without that
+output: Direct3D ignores it there, and Metal makes no pipeline of it.
 
 ### Converter switches
 
@@ -256,6 +267,9 @@ Small submissions share Metal command buffers and render passes:
   own.
 - **Dispatches.** Runs of single dispatches separated by UAV barriers go into serial compute encoders, which need no
   barrier between dispatches.
+- **Renderings without attachments.** One that only writes buffers and images from its shaders is made as large as the
+  viewports and scissors it is drawn with, not as its render area, which VKD3D-Proton gives as 32768 x 32768: Metal goes
+  through every tile of that.
 
 | Variable | Effect |
 | --- | --- |
@@ -265,6 +279,7 @@ Small submissions share Metal command buffers and render passes:
 | `MVK_CONFIG_CONTINUE_RENDER_PASSES=0` | Every command list ends its own Metal render passes. |
 | `MVK_CONFIG_CONTINUE_RENDER_PASSES_MAX_DRAWS=n` | A render pass is handed on only up to n draws (default 256): past that, separate passes let the GPU overlap their vertex and fragment work. |
 | `MVK_CONFIG_FOLD_RESOLVES=0` | Every resolve runs as a render pass of its own. |
+| `MVK_CONFIG_FIT_EMPTY_RENDERING=0` | Renderings without attachments are as large as their render area. |
 | `MVK_CONFIG_ADAPTIVE_DISPATCH=0` | Dispatches always go into concurrent compute encoders, with a Metal barrier for each UAV barrier. |
 
 ## Presentation
@@ -273,10 +288,15 @@ Small submissions share Metal command buffers and render passes:
 so a game capped at half or a third of the refresh rate stays capped. The refresh rate is that of the screen the window
 is on, measured again every 30 presents, so it follows the window to another screen and a change of refresh rate.
 
+While frames are generated between the game's own (DLSS Frame Generation) and vertical sync is off, each present is
+kept from the last one by the mean time between them, as both frames of a pair are done at nearly the same time. A
+frame is held for no longer than that. With vertical sync on, the display spaces them.
+
 | Variable | Effect |
 | --- | --- |
 | `MVK_CONFIG_MAXIMUM_PRESENT_FRAME_RATE=n` | Show at most n frames a second, for games without a frame cap of their own. Frames are aligned to refreshes, so the rate shown is the refresh rate divided by a whole number, at most n (on 120 Hz, `60` gives 60 and `50` gives 40). |
 | `MVK_CONFIG_PRESENT_WAIT_AT_GPU_COMPLETION=1` | A present wait (DXVK's frame latency) ends when the frame's GPU work completes, not when it is on screen. Frames then queue ahead of the display by up to a refresh or two more. |
+| `METALSHARP_FRAME_METERING=0` | Show generated frames as soon as they are done. |
 
 ### HUDs
 

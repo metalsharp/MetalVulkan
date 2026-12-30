@@ -15572,3 +15572,49 @@ index 8274a8b8..c4b60846 100644
 -- 
 2.54.0 (Apple Git-157)
 
+From 15826171b9569b94b3d0935b207e65a22bf59fa9 Mon Sep 17 00:00:00 2001
+From: Avery Felts <260091788+aaf2tbz@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 19:52:34 -0700
+Subject: [PATCH 86/86] MetalSharp: a failed allocation is freed once
+
+When mapping or binding its memory or finding its address failed, vkd3d_memory_allocation_init() freed the allocation and left its handle, and the caller freed it again. A failed address was returned as a success, too.
+---
+ libs/vkd3d/memory.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/libs/vkd3d/memory.c b/libs/vkd3d/memory.c
+index b2062d5c..32efdef4 100644
+--- a/libs/vkd3d/memory.c
++++ b/libs/vkd3d/memory.c
+@@ -1627,6 +1627,8 @@ static HRESULT vkd3d_memory_allocation_init(struct vkd3d_memory_allocation *allo
+         {
+             ERR("Failed to map memory, vr %d.\n", vr);
+             vkd3d_memory_allocation_free(allocation, device, allocator);
++            /* The caller frees it too when it cleans up. */
++            allocation->device_allocation.vk_memory = VK_NULL_HANDLE;
+             return hresult_from_vk_result(vr);
+         }
+     }
+@@ -1644,6 +1646,8 @@ static HRESULT vkd3d_memory_allocation_init(struct vkd3d_memory_allocation *allo
+         {
+             ERR("Failed to bind buffer memory, vr %d.\n", vr);
+             vkd3d_memory_allocation_free(allocation, device, allocator);
++            /* The caller frees it too when it cleans up. */
++            allocation->device_allocation.vk_memory = VK_NULL_HANDLE;
+             return hresult_from_vk_result(vr);
+         }
+ 
+@@ -1660,7 +1664,9 @@ static HRESULT vkd3d_memory_allocation_init(struct vkd3d_memory_allocation *allo
+             if (FAILED(hr = vkd3d_allocation_assign_gpu_address(allocation, device, allocator)))
+             {
+                 vkd3d_memory_allocation_free(allocation, device, allocator);
+-                return hresult_from_vk_result(vr);
++                /* The caller frees it too when it cleans up. */
++                allocation->device_allocation.vk_memory = VK_NULL_HANDLE;
++                return hr;
+             }
+ 
+             if (padded_bda)
+-- 
+2.54.0 (Apple Git-157)
+

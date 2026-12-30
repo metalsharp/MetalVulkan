@@ -6,6 +6,8 @@
 #          [cs5.dxil cs6.dxil cs7.dxil cs8.dxil]   (MSCTEST_ROBUST=1: with robustness, as VKD3D-Proton enables it)
 #    libmetalirconverter.dylib must sit next to the libMoltenVK.dylib it loads.
 #    MSCTEST_SPIRV=artifacts/build/msc-bridge adds test 10: SPIR-V and bridge draws in one render pass.
+#  - depthtest: native; a pixel shader that writes its depth, drawn with a depth attachment and without one.
+#      artifacts/build/msc-bridge/depthtest artifacts/build/msc-bridge/{tri_vs,depth_ps}.dxil
 #  - mscprobe: converts dumped DXIL with a dumped root signature (METALSHARP_TRACE=shader writes <hash>.dxil and
 #    <hash>.rs) as MoltenVK does, and prints the converter's reflection next to VKD3D-Proton's argument layout.
 #      DYLD_LIBRARY_PATH=artifacts/mvk-new artifacts/build/msc-bridge/mscprobe <root signature .rs> <shader .dxil>...
@@ -27,10 +29,13 @@ dxc() { # dxc <profile> <hlsl> <out>
     fi
 }
 for s in cs1:cs_6_0 cs2:cs_6_0 cs3:cs_6_6 cs5:cs_6_0 cs6:cs_6_0 cs7:cs_6_0 cs8:cs_6_0 vs:vs_6_0 ps:ps_6_0 \
-         ei_cs:cs_6_0 ei_vs:vs_6_0 ei_ps:ps_6_0; do
+         ei_cs:cs_6_0 ei_vs:vs_6_0 ei_ps:ps_6_0 \
+         tri_vs:vs_6_0 depth_ps:ps_6_0; do
     dxc "${s##*:}" "$SRC/hlsl/${s%%:*}.hlsl" "$OUT/${s%%:*}.dxil"
 done
 clang -O1 -I "$WS/sources/MoltenVK/External/Vulkan-Headers/include" -o "$OUT/msctest" "$SRC/msctest.c"
+clang -O1 -I "$WS/sources/MoltenVK/External/Vulkan-Headers/include" -o "$OUT/depthtest" "$SRC/depthtest.c" \
+    -L "$WS/artifacts/mvk-new" -lMoltenVK -Wl,-rpath,"$WS/artifacts/mvk-new"
 glslangValidator -V -o "$OUT/il_vs.spv" "$SRC/glsl/il.vert"
 glslangValidator -V -o "$OUT/il_fs.spv" "$SRC/glsl/il.frag"
 MSC_HEADERS="$WS/sources/MoltenVK/MoltenVK/MoltenVK/MetalShaderConverter/metal_irconverter"
