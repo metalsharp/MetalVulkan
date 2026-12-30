@@ -233,6 +233,21 @@ NvAPI_Status SetBarrierControl(IUnknown *pDeviceOrContext, UINT flags) {
   return NVAPI_OK;
 }
 
+// Many indirect draws at once, whose arguments lie a stride apart
+template <typename Draw>
+NvAPI_Status MultiDrawIndirect(ID3D11DeviceContext *context, Draw draw, NvU32 size, NvU32 count, ID3D11Buffer *buffer,
+                               NvU32 offset, NvU32 stride) {
+  if (!context || !buffer || offset % 4 || (count > 1 && (stride % 4 || stride < size)))
+    return NVAPI_INVALID_ARGUMENT;
+  auto ext = GetExtContext(context);
+  if (!ext)
+    return NVAPI_INVALID_ARGUMENT;
+  if (count)
+    (ext->*draw)(count, buffer, offset, stride);
+  ext->Release();
+  return NVAPI_OK;
+}
+
 } // namespace
 
 NVAPI_EXPORT NvAPI_D3D11_BeginUAVOverlap(IUnknown *pDeviceOrContext) {
@@ -251,6 +266,57 @@ NVAPI_EXPORT NvAPI_D3D11_SetDepthBoundsTest(IUnknown *pDeviceOrContext, NvU32 bE
   ext->SetDepthBoundsTest(bEnable, fMinDepth, fMaxDepth);
   ext->Release();
   return NVAPI_OK;
+}
+
+NVAPI_EXPORT NvAPI_D3D11_MultiDrawInstancedIndirect(ID3D11DeviceContext *pDevContext11, NvU32 drawCount,
+                                                    ID3D11Buffer *pBuffer, NvU32 alignedByteOffsetForArgs,
+                                                    NvU32 alignedByteStrideForArgs) {
+  return MultiDrawIndirect(pDevContext11, &ID3D11VkExtContext::MultiDrawIndirect, 4 * sizeof(NvU32), drawCount, pBuffer,
+                           alignedByteOffsetForArgs, alignedByteStrideForArgs);
+}
+
+NVAPI_EXPORT NvAPI_D3D11_MultiDrawIndexedInstancedIndirect(ID3D11DeviceContext *pDevContext11, NvU32 drawCount,
+                                                           ID3D11Buffer *pBuffer, NvU32 alignedByteOffsetForArgs,
+                                                           NvU32 alignedByteStrideForArgs) {
+  return MultiDrawIndirect(pDevContext11, &ID3D11VkExtContext::MultiDrawIndexedIndirect, 5 * sizeof(NvU32), drawCount,
+                           pBuffer, alignedByteOffsetForArgs, alignedByteStrideForArgs);
+}
+
+// NVIDIA's own way to a device: Direct3D's, with the feature level in NVAPI's numbers besides. d3d11.dll is loaded when
+// it is asked for, so a D3D12 program doesn't get it with this DLL
+NVAPI_EXPORT NvAPI_D3D11_CreateDeviceAndSwapChain(
+    IDXGIAdapter *pAdapter, D3D_DRIVER_TYPE DriverType, HMODULE Software, UINT Flags,
+    const D3D_FEATURE_LEVEL *pFeatureLevels, UINT FeatureLevels, UINT SDKVersion,
+    const DXGI_SWAP_CHAIN_DESC *pSwapChainDesc, IDXGISwapChain **ppSwapChain, ID3D11Device **ppDevice,
+    D3D_FEATURE_LEVEL *pFeatureLevel, ID3D11DeviceContext **ppImmediateContext,
+    NVAPI_DEVICE_FEATURE_LEVEL *pSupportedLevel) {
+  static auto create = [] {
+    HMODULE d3d11 = LoadLibraryW(L"d3d11.dll");
+    return d3d11 ? (PFN_D3D11_CREATE_DEVICE_AND_SWAP_CHAIN)(void *)GetProcAddress(d3d11, "D3D11CreateDeviceAndSwapChain")
+                 : nullptr;
+  }();
+  D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL(0);
+  HRESULT hr = create ? create(pAdapter, DriverType, Software, Flags, pFeatureLevels, FeatureLevels, SDKVersion,
+                               pSwapChainDesc, ppSwapChain, ppDevice, &level, ppImmediateContext)
+                      : E_FAIL;
+  if (pFeatureLevel)
+    *pFeatureLevel = level;
+  if (pSupportedLevel)
+    *pSupportedLevel = FAILED(hr) || level < D3D_FEATURE_LEVEL_10_0 ? NVAPI_DEVICE_FEATURE_LEVEL_NULL
+                       : level >= D3D_FEATURE_LEVEL_11_0            ? NVAPI_DEVICE_FEATURE_LEVEL_11_0
+                       : level >= D3D_FEATURE_LEVEL_10_1            ? NVAPI_DEVICE_FEATURE_LEVEL_10_1
+                                                                    : NVAPI_DEVICE_FEATURE_LEVEL_10_0;
+  return SUCCEEDED(hr) ? NVAPI_OK : hr == E_INVALIDARG ? NVAPI_INVALID_ARGUMENT : NVAPI_ERROR;
+}
+
+NVAPI_EXPORT NvAPI_D3D11_CreateDevice(IDXGIAdapter *pAdapter, D3D_DRIVER_TYPE DriverType, HMODULE Software, UINT Flags,
+                                      const D3D_FEATURE_LEVEL *pFeatureLevels, UINT FeatureLevels, UINT SDKVersion,
+                                      ID3D11Device **ppDevice, D3D_FEATURE_LEVEL *pFeatureLevel,
+                                      ID3D11DeviceContext **ppImmediateContext,
+                                      NVAPI_DEVICE_FEATURE_LEVEL *pSupportedLevel) {
+  return NvAPI_D3D11_CreateDeviceAndSwapChain(pAdapter, DriverType, Software, Flags, pFeatureLevels, FeatureLevels,
+                                              SDKVersion, nullptr, nullptr, ppDevice, pFeatureLevel, ppImmediateContext,
+                                              pSupportedLevel);
 }
 
 // no NVIDIA shader extension opcodes: Unreal Engine (64-bit atomics, shuffles) and Tomb Raider (FP16 atomics) ask
@@ -730,6 +796,10 @@ void *QueryInterfaceImpl(NvU32 id) {
   case 0x5f68da40: return (void *)&NvAPI_D3D11_IsNvShaderExtnOpCodeSupported;
   case 0x3dfacec8: return (void *)&NvAPI_D3D12_IsNvShaderExtnOpCodeSupported;
   case 0x8e90bb9f: return (void *)&NvAPI_D3D11_SetNvShaderExtnSlot;
+  case 0xd4e26bbf: return (void *)&NvAPI_D3D11_MultiDrawInstancedIndirect;
+  case 0x59e890f9: return (void *)&NvAPI_D3D11_MultiDrawIndexedInstancedIndirect;
+  case 0x6a16d3a0: return (void *)&NvAPI_D3D11_CreateDevice;
+  case 0xbb939ee5: return (void *)&NvAPI_D3D11_CreateDeviceAndSwapChain;
   case 0xae457190: return (void *)&NvAPI_DISP_GetDisplayIdByDisplayName;
   case 0xfceac864: return (void *)&NvAPI_D3D_GetObjectHandleForResource;
   case 0x6c0ed98c: return (void *)&NvAPI_D3D_SetResourceHint;
