@@ -109,12 +109,14 @@ int main(int argc, char **argv)
     {
         if (!(driver = getenv("CX_LIBVULKAN")) || !win32u_open(driver, 0)) return 2;
         use(NULL, ours, "MetalVulkan's MoltenVK, opened by Wine");
+        check(win32u_finds_properties2(), "vkGetPhysicalDeviceProperties2 of a Vulkan 1.0 instance");
     }
     else
     {
         use(NULL, stays ? wine : ours, "a new instance and device");
         use(&before, wine, "a new device of the instance made before");
         use(NULL, stays ? wine : ours, "a second new instance and device");
+        if (!stays) check(win32u_finds_properties2(), "vkGetPhysicalDeviceProperties2 of a Vulkan 1.0 instance");
         before.vkDestroyInstance(before.host, NULL);
     }
     printf("%s %s: status %u, %s\n", failures ? "FAIL" : "ok", name, params.status, params.message);

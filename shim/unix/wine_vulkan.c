@@ -1,4 +1,5 @@
-/* metalvulkan.so as the Vulkan library that CrossOver's win32u opens (CX_LIBVULKAN, see metalvulkan_unix.c).
+/* metalvulkan.so as the Vulkan library that CrossOver's win32u opens (CX_LIBVULKAN, see metalvulkan_unix.c). A win32u
+ * that opened its own MoltenVK first gets the same vkGetInstanceProcAddr with MetalVulkan's.
  *
  * win32u takes two functions from that library, vkGetInstanceProcAddr and vkGetDeviceProcAddr. These are MoltenVK's,
  * with one difference, for a mistake in the win32u of Wine 11.0 and later, CrossOver 26.3's included:
