@@ -18454,7 +18454,7 @@ index 9b6a7351..72d7e325 100644
  };
 -
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKBuffer.mm b/MoltenVK/MoltenVK/GPUObjects/MVKBuffer.mm
-index a00c09bd..4af8aa14 100644
+index a00c09bd..37c2a2e4 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKBuffer.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKBuffer.mm
 @@ -17,6 +17,7 @@
@@ -18831,7 +18831,7 @@ index a00c09bd..4af8aa14 100644
  
  #pragma mark -
  #pragma mark MVKBufferView
-@@ -256,6 +536,77 @@
+@@ -256,6 +536,82 @@
  
  #pragma mark Metal
  
@@ -18854,7 +18854,7 @@ index a00c09bd..4af8aa14 100644
 +// The descriptor of a view in the device's view pool, which only reads it: the thread's descriptor of the pixel
 +// format, with this view's width, options and usage. A new one costs an allocation and Metal's check of the format.
 +MTLTextureDescriptor* MVKBufferView::getPoolMTLTextureDescriptor() {
-+	static constexpr uint32_t kCount = 4;
++	static constexpr uint32_t kCount = 16;
 +	static thread_local MTLTextureDescriptor* descs[kCount];	// retained
 +	static thread_local uint32_t next = 0;
 +
@@ -18876,10 +18876,15 @@ index a00c09bd..4af8aa14 100644
 +			return desc;
 +		}
 +	}
-+	MTLTextureDescriptor* desc = [[MTLTextureDescriptor textureBufferDescriptorWithPixelFormat: _mtlPixelFormat
-+																						 width: _textureSize.width
-+																			   resourceOptions: opts
-+																						 usage: usage] retain];
++	// The app's threads have no autorelease pool, and what one leaves there stays until its thread ends: in Subnautica 2,
++	// which has more formats than there were places here, 360,000 descriptors in half an hour.
++	MTLTextureDescriptor* desc;
++	@autoreleasepool {
++		desc = [[MTLTextureDescriptor textureBufferDescriptorWithPixelFormat: _mtlPixelFormat
++																	   width: _textureSize.width
++															 resourceOptions: opts
++																	   usage: usage] retain];
++	}
 +	uint32_t slot = next++ % kCount;
 +	[descs[slot] release];
 +	descs[slot] = desc;
@@ -18909,7 +18914,7 @@ index a00c09bd..4af8aa14 100644
  id<MTLTexture> MVKBufferView::getMTLTexture() {
  	if (!_mtlTexture && _mtlPixelFormat) {
  
-@@ -263,24 +614,30 @@
+@@ -263,24 +619,30 @@
  		lock_guard<mutex> lock(_lock);
  		if (_mtlTexture) { return _mtlTexture; }
  
@@ -18952,7 +18957,7 @@ index a00c09bd..4af8aa14 100644
  			_device->getLiveResources().add(tex);
  			_mtlTexture = tex;
  			propagateDebugName();
-@@ -338,10 +695,21 @@
+@@ -338,10 +700,21 @@
  
  // Potentially called twice, from destroy() and destructor, so ensure everything is nulled out.
  void MVKBufferView::detachMemory() {
