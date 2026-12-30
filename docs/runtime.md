@@ -256,6 +256,9 @@ Small submissions share Metal command buffers and render passes:
   own.
 - **Dispatches.** Runs of single dispatches separated by UAV barriers go into serial compute encoders, which need no
   barrier between dispatches.
+- **Renderings without attachments.** One that only writes buffers and images from its shaders is made as large as the
+  viewports and scissors it is drawn with, not as its render area, which VKD3D-Proton gives as 32768 x 32768: Metal goes
+  through every tile of that.
 
 | Variable | Effect |
 | --- | --- |
@@ -265,6 +268,7 @@ Small submissions share Metal command buffers and render passes:
 | `MVK_CONFIG_CONTINUE_RENDER_PASSES=0` | Every command list ends its own Metal render passes. |
 | `MVK_CONFIG_CONTINUE_RENDER_PASSES_MAX_DRAWS=n` | A render pass is handed on only up to n draws (default 256): past that, separate passes let the GPU overlap their vertex and fragment work. |
 | `MVK_CONFIG_FOLD_RESOLVES=0` | Every resolve runs as a render pass of its own. |
+| `MVK_CONFIG_FIT_EMPTY_RENDERING=0` | Renderings without attachments are as large as their render area. |
 | `MVK_CONFIG_ADAPTIVE_DISPATCH=0` | Dispatches always go into concurrent compute encoders, with a Metal barrier for each UAV barrier. |
 
 ## Presentation

@@ -6636,7 +6636,7 @@ index d0452973..0b61fe06 100644
 +	return true;
 +}
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.h b/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.h
-index 5119f856..c5c0cc71 100644
+index 5119f856..d9c91817 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.h
 +++ b/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.h
 @@ -22,12 +22,14 @@
@@ -6721,11 +6721,12 @@ index 5119f856..c5c0cc71 100644
  
  protected:
  	MVKPipeline* _pipeline;
-@@ -123,8 +164,11 @@ class MVKCmdBindGraphicsPipeline : public MVKCmdBindPipeline {
+@@ -123,8 +164,12 @@ class MVKCmdBindGraphicsPipeline : public MVKCmdBindPipeline {
  
  public:
  	void encode(MVKCommandEncoder* cmdEncoder) override;
 +	bool setsStateOnly() override { return true; }
++	void addDrawnArea(MVKDrawnArea& area) override;
  
  	bool isTessellationPipeline() override;
 +	bool usesAccelerationStructures() override;
@@ -6733,7 +6734,7 @@ index 5119f856..c5c0cc71 100644
  
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
-@@ -139,6 +183,29 @@ class MVKCmdBindComputePipeline : public MVKCmdBindPipeline {
+@@ -139,6 +184,29 @@ class MVKCmdBindComputePipeline : public MVKCmdBindPipeline {
  
  public:
  	void encode(MVKCommandEncoder* cmdEncoder) override;
@@ -6763,7 +6764,7 @@ index 5119f856..c5c0cc71 100644
  
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
-@@ -165,6 +232,7 @@ public:
+@@ -165,6 +233,7 @@ public:
  						const VkDescriptorSet* pDescriptorSets);
  
  	void encode(MVKCommandEncoder* cmdEncoder) override;
@@ -6771,7 +6772,7 @@ index 5119f856..c5c0cc71 100644
  
  	~MVKCmdBindDescriptorSetsStatic() override;
  
-@@ -236,6 +304,7 @@ public:
+@@ -236,6 +305,7 @@ public:
  						const void* pValues);
  
  	void encode(MVKCommandEncoder* cmdEncoder) override;
@@ -6779,7 +6780,7 @@ index 5119f856..c5c0cc71 100644
  
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
-@@ -251,6 +320,27 @@ typedef MVKCmdPushConstants<128> MVKCmdPushConstants128;
+@@ -251,6 +321,27 @@ typedef MVKCmdPushConstants<128> MVKCmdPushConstants128;
  typedef MVKCmdPushConstants<512> MVKCmdPushConstantsMulti;
  
  
@@ -6807,7 +6808,7 @@ index 5119f856..c5c0cc71 100644
  #pragma mark -
  #pragma mark MVKCmdPushDescriptorSet
  
-@@ -273,6 +363,13 @@ protected:
+@@ -273,6 +364,13 @@ protected:
  	void clearDescriptorWrites();
  
  	MVKSmallVector<VkWriteDescriptorSet, 1> _descriptorWrites;
@@ -6821,7 +6822,7 @@ index 5119f856..c5c0cc71 100644
  	MVKPipelineLayout* _pipelineLayout = nullptr;
  	VkPipelineBindPoint _pipelineBindPoint;
  	uint32_t _set;
-@@ -300,6 +397,7 @@ protected:
+@@ -300,6 +398,7 @@ protected:
  
  	MVKDescriptorUpdateTemplate* _descUpdateTemplate = nullptr;
  	MVKPipelineLayout* _pipelineLayout = nullptr;
@@ -6829,7 +6830,7 @@ index 5119f856..c5c0cc71 100644
  	void* _pData = nullptr;
  	size_t _dataSize = 0;
  	uint32_t _set = 0;
-@@ -378,6 +476,7 @@ public:
+@@ -378,6 +477,7 @@ public:
  						const VkImageMemoryBarrier* pImageMemoryBarriers);
  
  	void encode(MVKCommandEncoder* cmdEncoder) override;
@@ -6838,7 +6839,7 @@ index 5119f856..c5c0cc71 100644
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.mm b/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.mm
-index 3e9fc79f..8458925f 100644
+index 3e9fc79f..703841b8 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.mm
 +++ b/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.mm
 @@ -22,9 +22,14 @@
@@ -7431,7 +7432,13 @@ index 3e9fc79f..8458925f 100644
  #pragma mark -
  #pragma mark MVKCmdBindPipeline
  
-@@ -260,6 +782,14 @@
+@@ -256,10 +778,20 @@
+ 	cmdEncoder->bindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, _pipeline);
+ }
+ 
++void MVKCmdBindGraphicsPipeline::addDrawnArea(MVKDrawnArea& area) { area.addPipeline((MVKGraphicsPipeline*)_pipeline); }
++
+ bool MVKCmdBindGraphicsPipeline::isTessellationPipeline() {
  	return ((MVKGraphicsPipeline*)_pipeline)->isTessellationPipeline();
  }
  
@@ -7446,7 +7453,7 @@ index 3e9fc79f..8458925f 100644
  
  #pragma mark -
  #pragma mark MVKCmdBindComputePipeline
-@@ -268,6 +798,18 @@
+@@ -268,6 +800,18 @@
  	cmdEncoder->bindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, _pipeline);
  }
  
@@ -7465,7 +7472,7 @@ index 3e9fc79f..8458925f 100644
  
  #pragma mark -
  #pragma mark MVKCmdBindDescriptorSetsStatic
-@@ -279,14 +821,16 @@
+@@ -279,14 +823,16 @@
  													   uint32_t firstSet,
  													   uint32_t setCount,
  													   const VkDescriptorSet* pDescriptorSets) {
@@ -7485,7 +7492,7 @@ index 3e9fc79f..8458925f 100644
  	// Add the descriptor sets
  	_descriptorSets.clear();	// Clear for reuse
  	_descriptorSets.reserve(setCount);
-@@ -373,7 +917,7 @@
+@@ -373,7 +919,7 @@
  
  template <size_t N>
  void MVKCmdPushConstants<N>::encode(MVKCommandEncoder* cmdEncoder) {
@@ -7494,7 +7501,7 @@ index 3e9fc79f..8458925f 100644
  }
  
  template class MVKCmdPushConstants<64>;
-@@ -381,60 +925,215 @@
+@@ -381,60 +927,215 @@
  template class MVKCmdPushConstants<512>;
  
  
@@ -7731,7 +7738,7 @@ index 3e9fc79f..8458925f 100644
  		}
  	}
  
-@@ -442,7 +1141,11 @@
+@@ -442,7 +1143,11 @@
  }
  
  void MVKCmdPushDescriptorSet::encode(MVKCommandEncoder* cmdEncoder) {
@@ -7744,7 +7751,7 @@ index 3e9fc79f..8458925f 100644
  }
  
  MVKCmdPushDescriptorSet::~MVKCmdPushDescriptorSet() {
-@@ -452,24 +1155,24 @@
+@@ -452,24 +1157,24 @@
  
  void MVKCmdPushDescriptorSet::clearDescriptorWrites() {
  	for (VkWriteDescriptorSet &descWrite : _descriptorWrites) {
@@ -7783,7 +7790,7 @@ index 3e9fc79f..8458925f 100644
  }
  
  
-@@ -481,11 +1184,21 @@
+@@ -481,11 +1186,21 @@
  														 VkPipelineLayout layout,
  														 uint32_t set,
  														 const void* pData) {
@@ -7809,7 +7816,7 @@ index 3e9fc79f..8458925f 100644
  
  	size_t oldSize = _dataSize;
  	_dataSize = _descUpdateTemplate->getSize();
-@@ -495,6 +1208,15 @@
+@@ -495,6 +1210,15 @@
  	}
  	if (_pData && pData) {
  		mvkCopy(_pData, pData, _dataSize);
@@ -7825,7 +7832,7 @@ index 3e9fc79f..8458925f 100644
  	}
  
  	return VK_SUCCESS;
-@@ -505,6 +1227,8 @@
+@@ -505,6 +1229,8 @@
  }
  
  MVKCmdPushDescriptorSetWithTemplate::~MVKCmdPushDescriptorSetWithTemplate() {
@@ -7873,7 +7880,7 @@ index 27b7189f..53e77525 100644
      if (!_queryPool->areQueriesDeviceAvailable(_query, _queryCount) && mvkIsAnyFlagEnabled(_flags, VK_QUERY_RESULT_WAIT_BIT)) {
          // Defer this until the queries will be done.
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCmdRendering.h b/MoltenVK/MoltenVK/Commands/MVKCmdRendering.h
-index 142499dd..2dc2bca7 100644
+index 142499dd..7f482ddc 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCmdRendering.h
 +++ b/MoltenVK/MoltenVK/Commands/MVKCmdRendering.h
 @@ -45,6 +45,8 @@ public:
@@ -7905,10 +7912,11 @@ index 142499dd..2dc2bca7 100644
  						const VkRenderingInfo* pRenderingInfo);
  
  	void encode(MVKCommandEncoder* cmdEncoder) override;
+-
 +	const VkRenderingInfo* getBeginRenderingInfo() override { return &_renderingInfo; }
 +	bool hoistDrawConversions(MVKCommandEncoder* cmdEncoder) override { return false; }
 +	void setFoldedResolve(const MVKFoldedResolve& fold) override { _foldedResolve = fold; }
- 
++	VkRect2D getDrawnArea(MVKCommandEncoder* cmdEncoder);
  
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
@@ -7949,23 +7957,25 @@ index 142499dd..2dc2bca7 100644
  
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
-@@ -273,6 +299,7 @@ public:
+@@ -273,6 +299,8 @@ public:
  						const VkViewport* pViewports);
  
  	void encode(MVKCommandEncoder* cmdEncoder) override;
 +	bool setsStateOnly() override { return true; }
++	void addDrawnArea(MVKDrawnArea& area) override;
  
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
-@@ -303,6 +330,7 @@ public:
+@@ -303,6 +331,8 @@ public:
  						const VkRect2D* pScissors);
  
  	void encode(MVKCommandEncoder* cmdEncoder) override;
 +	bool setsStateOnly() override { return true; }
++	void addDrawnArea(MVKDrawnArea& area) override;
  
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
-@@ -394,6 +422,54 @@ protected:
+@@ -394,6 +424,54 @@ protected:
  };
  
  
@@ -8020,7 +8030,7 @@ index 142499dd..2dc2bca7 100644
  #pragma mark -
  #pragma mark MVKCmdSetDepthClipEnable
  
-@@ -433,6 +509,25 @@ protected:
+@@ -433,6 +511,25 @@ protected:
  };
  
  
@@ -8046,7 +8056,7 @@ index 142499dd..2dc2bca7 100644
  #pragma mark -
  #pragma mark MVKCmdSetDepthBoundsTestEnable
  
-@@ -473,6 +568,7 @@ public:
+@@ -473,6 +570,7 @@ public:
  						VkCompareOp compareOp);
  
  	void encode(MVKCommandEncoder* cmdEncoder) override;
@@ -8054,7 +8064,7 @@ index 142499dd..2dc2bca7 100644
  
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
-@@ -496,6 +592,7 @@ public:
+@@ -496,6 +594,7 @@ public:
  						uint32_t stencilCompareMask);
  
      void encode(MVKCommandEncoder* cmdEncoder) override;
@@ -8062,7 +8072,7 @@ index 142499dd..2dc2bca7 100644
  
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
-@@ -516,6 +613,7 @@ public:
+@@ -516,6 +615,7 @@ public:
  						uint32_t stencilWriteMask);
  
      void encode(MVKCommandEncoder* cmdEncoder) override;
@@ -8070,7 +8080,7 @@ index 142499dd..2dc2bca7 100644
  
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
-@@ -536,6 +634,7 @@ public:
+@@ -536,6 +636,7 @@ public:
  						uint32_t stencilReference);
  
      void encode(MVKCommandEncoder* cmdEncoder) override;
@@ -8078,7 +8088,7 @@ index 142499dd..2dc2bca7 100644
  
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
-@@ -649,6 +748,20 @@ protected:
+@@ -649,6 +750,20 @@ protected:
  };
  
  
@@ -8100,7 +8110,7 @@ index 142499dd..2dc2bca7 100644
  #pragma mark MVKCmdSetRasterizerDiscardEnable
  
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCmdRendering.mm b/MoltenVK/MoltenVK/Commands/MVKCmdRendering.mm
-index f04a56ee..217d03ef 100644
+index f04a56ee..9ea1ae71 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCmdRendering.mm
 +++ b/MoltenVK/MoltenVK/Commands/MVKCmdRendering.mm
 @@ -1,3 +1,5 @@
@@ -8126,10 +8136,11 @@ index f04a56ee..217d03ef 100644
  
  	// Copy attachments content, redirect info pointers to copied content, and remove any stale pNext refs
  	_colorAttachments.assign(_renderingInfo.pColorAttachments,
-@@ -157,6 +162,41 @@
+@@ -157,7 +162,118 @@
  
  template <size_t N>
  void MVKCmdBeginRendering<N>::encode(MVKCommandEncoder* cmdEncoder) {
+-	cmdEncoder->beginRendering(this, &_renderingInfo);
 +	static bool logPasses = (getenv("MVK_DEBUG_PASSES") != nullptr || MVK_MS_TRACE_ON(Pass));
 +	if (logPasses) {
 +		std::string cmds;
@@ -8165,10 +8176,87 @@ index f04a56ee..217d03ef 100644
 +	}
 +	cmdEncoder->hoistDrawConversions(_next, _renderingInfo.viewMask != 0);
 +	cmdEncoder->_requestedResolveFold = _foldedResolve.resolveCmd ? &_foldedResolve : nullptr;
- 	cmdEncoder->beginRendering(this, &_renderingInfo);
++	VkRect2D drawn = getDrawnArea(cmdEncoder);
++	if (mvkVkExtent2DsAreEqual(drawn.extent, _renderingInfo.renderArea.extent)) {
++		cmdEncoder->beginRendering(this, &_renderingInfo);	// Which the encoder keeps for a custom resolve
++	} else {
++		VkRenderingInfo renderingInfo = _renderingInfo;
++		renderingInfo.renderArea = drawn;
++		cmdEncoder->beginRendering(this, &renderingInfo);
++	}
++}
++
++// MetalSharp: a rendering without attachments that only writes buffers and images from its shaders is as large as its
++// render area says, and VKD3D-Proton gives it the largest framebuffer there is, 32768 x 32768. Metal goes through every
++// tile of that, a million, whatever is drawn: 1.4 ms of an M6 for each such pass and more for its vertices, seven times
++// in a frame of Subnautica 2, whose virtual shadow maps are drawn this way (two thirds of the GPU's time). The viewports
++// and scissors it is drawn with are all known here, and nothing is drawn outside of them.
++template <size_t N>
++VkRect2D MVKCmdBeginRendering<N>::getDrawnArea(MVKCommandEncoder* cmdEncoder) {
++	const VkRect2D& whole = _renderingInfo.renderArea;
++	static const bool on = mvkGetEnvVarNumber("MVK_CONFIG_FIT_EMPTY_RENDERING", 1) != 0;
++	if ( !on || _renderingInfo.flags || whole.offset.x || whole.offset.y ) { return whole; }
++	for (uint32_t i = 0; i < _renderingInfo.colorAttachmentCount; i++) {
++		if (_colorAttachments[i].imageView) { return whole; }
++	}
++	if (_renderingInfo.pDepthAttachment && _depthAttachment.imageView) { return whole; }
++	if (_renderingInfo.pStencilAttachment && _stencilAttachment.imageView) { return whole; }
++
++	// What is set as it begins, and what its commands set
++	auto& vk = cmdEncoder->getVkGraphics();
++	MVKDrawnArea area;
++	area.addViewports(vk._viewports, vk._renderState.numViewports);
++	area.addScissors(vk._scissors, vk._renderState.numScissors);
++	area.addPipeline(vk._pipeline);
++	for (MVKCommand* cmd = _next; ; cmd = cmd->_next) {
++		if ( !cmd ) { return whole; }		// It ends elsewhere
++		if (cmd->isEndRendering()) { break; }
++		cmd->addDrawnArea(area);
++	}
++	VkRect2D drawn = area.within(whole);
++	if (MVK_MS_TRACE_ON(Pass)) {
++		fprintf(mvkMSTraceStream(), "DRAWNAREA %ux%u of %ux%u (viewports to %g,%g, scissors to %u,%u)\n", drawn.extent.width, drawn.extent.height,
++				whole.extent.width, whole.extent.height, area.viewportRight, area.viewportBottom, area.scissorRight, area.scissorBottom);
++	}
++	return drawn;
++}
++
++void MVKDrawnArea::addViewports(const VkViewport* viewports, uint32_t count) {
++	for (uint32_t i = 0; i < count; i++) {
++		auto& vp = viewports[i];
++		viewportRight = std::max(viewportRight, vp.x + std::max(vp.width, 0.0f));
++		viewportBottom = std::max(viewportBottom, std::max(vp.y, vp.y + vp.height));		// A negative height goes up
++	}
++}
++
++void MVKDrawnArea::addScissors(const VkRect2D* scissors, uint32_t count) {
++	for (uint32_t i = 0; i < count; i++) {
++		auto& s = scissors[i];
++		scissorRight = std::max(scissorRight, uint32_t(std::min<uint64_t>(uint64_t(std::max(s.offset.x, 0)) + s.extent.width, UINT32_MAX)));
++		scissorBottom = std::max(scissorBottom, uint32_t(std::min<uint64_t>(uint64_t(std::max(s.offset.y, 0)) + s.extent.height, UINT32_MAX)));
++	}
++}
++
++void MVKDrawnArea::addPipeline(const MVKGraphicsPipeline* pipeline) {
++	if ( !pipeline ) { return; }
++	auto& dynamic = pipeline->getDynamicStateFlags();
++	auto& state = pipeline->getStaticStateData();
++	if ( !dynamic.has(MVKRenderStateFlag::Viewports) ) { addViewports(pipeline->getViewports(), state.numViewports); }
++	if ( !dynamic.has(MVKRenderStateFlag::Scissors) ) { addScissors(pipeline->getScissors(), state.numScissors); }
++}
++
++VkRect2D MVKDrawnArea::within(const VkRect2D& whole) const {
++	auto side = [](float viewport, uint32_t scissor, uint32_t all) {
++		if ( !(viewport > 0) || !scissor ) { return all; }		// None that it knows of
++		// Metal cuts lines and points at the viewport's edge too; a pixel more costs nothing
++		uint32_t to = viewport < (float)all ? (uint32_t)std::ceil(viewport) + 1 : all;
++		return std::max(std::min(std::min(to, scissor), all), 1u);
++	};
++	return {{0, 0}, {side(viewportRight, scissorRight, whole.extent.width), side(viewportBottom, scissorBottom, whole.extent.height)}};
  }
  
-@@ -215,16 +255,29 @@ void mvkPopulateFromOrFillAscending(Vec& dst, const uint32_t* pSrc, size_t count
+ template class MVKCmdBeginRendering<1>;
+@@ -215,16 +331,29 @@ void mvkPopulateFromOrFillAscending(Vec& dst, const uint32_t* pSrc, size_t count
  }
  
  
@@ -8199,7 +8287,31 @@ index f04a56ee..217d03ef 100644
  }
  
  
-@@ -371,6 +424,47 @@ void mvkPopulateFromOrFillAscending(Vec& dst, const uint32_t* pSrc, size_t count
+@@ -288,6 +417,11 @@ void mvkPopulateFromOrFillAscending(Vec& dst, const uint32_t* pSrc, size_t count
+ 		state._viewports[i] = _viewports[i - _firstViewport];
+ }
+ 
++template <size_t N>
++void MVKCmdSetViewport<N>::addDrawnArea(MVKDrawnArea& area) {
++	area.addViewports(_viewports.data(), (uint32_t)_viewports.size());
++}
++
+ template class MVKCmdSetViewport<1>;
+ template class MVKCmdSetViewport<kMVKMaxViewportScissorCount>;
+ 
+@@ -319,6 +453,11 @@ void mvkPopulateFromOrFillAscending(Vec& dst, const uint32_t* pSrc, size_t count
+ 		state._scissors[i] = _scissors[i - _firstScissor];
+ }
+ 
++template <size_t N>
++void MVKCmdSetScissor<N>::addDrawnArea(MVKDrawnArea& area) {
++	area.addScissors(_scissors.data(), (uint32_t)_scissors.size());
++}
++
+ template class MVKCmdSetScissor<1>;
+ template class MVKCmdSetScissor<kMVKMaxViewportScissorCount>;
+ 
+@@ -371,6 +510,47 @@ void mvkPopulateFromOrFillAscending(Vec& dst, const uint32_t* pSrc, size_t count
  }
  
  
@@ -8247,7 +8359,7 @@ index f04a56ee..217d03ef 100644
  #pragma mark -
  #pragma mark MVKCmdSetDepthClipEnable
  
-@@ -395,6 +489,16 @@ void mvkPopulateFromOrFillAscending(Vec& dst, const uint32_t* pSrc, size_t count
+@@ -395,6 +575,16 @@ void mvkPopulateFromOrFillAscending(Vec& dst, const uint32_t* pSrc, size_t count
  }
  
  
@@ -8264,7 +8376,7 @@ index f04a56ee..217d03ef 100644
  #pragma mark -
  #pragma mark MVKCmdSetDepthBoundsTestEnable
  
-@@ -557,7 +661,9 @@ void mvkPopulateFromOrFillAscending(Vec& dst, const uint32_t* pSrc, size_t count
+@@ -557,7 +747,9 @@ void mvkPopulateFromOrFillAscending(Vec& dst, const uint32_t* pSrc, size_t count
  #pragma mark MVKCmdSetPrimitiveTopology
  
  void MVKCmdSetPrimitiveTopology::encode(MVKCommandEncoder* cmdEncoder) {
@@ -8275,7 +8387,7 @@ index f04a56ee..217d03ef 100644
  }
  
  
-@@ -569,6 +675,14 @@ void mvkPopulateFromOrFillAscending(Vec& dst, const uint32_t* pSrc, size_t count
+@@ -569,6 +761,14 @@ void mvkPopulateFromOrFillAscending(Vec& dst, const uint32_t* pSrc, size_t count
  }
  
  
@@ -9371,10 +9483,10 @@ index ab318c57..3c6c4847 100644
 +	}
 +}
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCommand.h b/MoltenVK/MoltenVK/Commands/MVKCommand.h
-index ca029013..15fdf5f3 100644
+index ca029013..97ab34fb 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCommand.h
 +++ b/MoltenVK/MoltenVK/Commands/MVKCommand.h
-@@ -21,9 +21,27 @@
+@@ -21,9 +21,39 @@
  
  #include "MVKObjectPool.h"
  
@@ -9383,6 +9495,7 @@ index ca029013..15fdf5f3 100644
  class MVKCommandEncoder;
  class MVKCommandPool;
 +class MVKImage;
++class MVKGraphicsPipeline;
 +
 +/**
 + * A vkCmdResolveImage of a whole color attachment, recorded after the rendering into it with only state and
@@ -9399,10 +9512,21 @@ index ca029013..15fdf5f3 100644
 +	uint32_t dstLevel = 0;
 +	uint32_t dstSlice = 0;
 +};
++
++/** How far the viewports and scissors of a rendering's draws reach (MVKCmdBeginRendering::getDrawnArea()). */
++struct MVKDrawnArea {
++	float viewportRight = 0, viewportBottom = 0;
++	uint32_t scissorRight = 0, scissorBottom = 0;
++
++	void addViewports(const VkViewport* viewports, uint32_t count);
++	void addScissors(const VkRect2D* scissors, uint32_t count);
++	void addPipeline(const MVKGraphicsPipeline* pipeline);
++	VkRect2D within(const VkRect2D& whole) const;
++};
  
  
  #pragma mark -
-@@ -67,6 +85,33 @@ public:
+@@ -67,6 +97,36 @@ public:
  	/** Encodes this command on the specified command encoder. */
  	virtual void encode(MVKCommandEncoder* cmdEncoder) = 0;
  
@@ -9424,6 +9548,9 @@ index ca029013..15fdf5f3 100644
 +	/** The rendering this begins, if it is a vkCmdBeginRendering. */
 +	virtual const VkRenderingInfo* getBeginRenderingInfo() { return nullptr; }
 +
++	/** Adds the viewports and scissors that this sets to what a rendering draws into (MVKDrawnArea). */
++	virtual void addDrawnArea(MVKDrawnArea& area) {}
++
 +	/** Whether this is a vkCmdEndRendering. */
 +	virtual bool isEndRendering() { return false; }
 +
@@ -9436,7 +9563,7 @@ index ca029013..15fdf5f3 100644
  protected:
  	friend MVKCommandBuffer;
  
-@@ -85,6 +130,7 @@ template <typename Tv>
+@@ -85,6 +145,7 @@ template <typename Tv>
  class MVKSingleValueCommand : public MVKCommand {
  
  public:

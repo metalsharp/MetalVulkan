@@ -1,3 +1,4 @@
+ec2bc198 MoltenVK: renderings without attachments are as large as what they draw
 f81dbc7a MoltenVK: texel buffer views leave no descriptors behind
 af68fdfa MoltenVK: memory freed without a submission leaves the residency set
 2bfd1971 MoltenVK: vkCmdWriteMarkerToMemoryAMD
