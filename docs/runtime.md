@@ -207,6 +207,9 @@ Converted shaders are kept on disk beside MoltenVK's pipeline cache (`<app>.msc/
 converts none of them again, even after a macOS update. The converter targets the GPU's Apple family and the running
 macOS.
 
+A pixel shader that writes the depth, in a pipeline without a depth attachment, is converted a second time without that
+output: Direct3D ignores it there, and Metal makes no pipeline of it.
+
 ### Converter switches
 
 | Variable | Effect |

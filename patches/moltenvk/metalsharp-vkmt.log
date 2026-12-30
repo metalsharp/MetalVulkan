@@ -1,3 +1,4 @@
+317c0575 MoltenVK: converted pixel shaders that write the depth, without a depth attachment
 0500db0c MoltenVK: compiles wait their turn, and needed ones go first
 075d941d MoltenVK: the binary archive's files leave the memory while no pipelines are made
 ec2bc198 MoltenVK: renderings without attachments are as large as what they draw
