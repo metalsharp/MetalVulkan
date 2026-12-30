@@ -69,4 +69,22 @@ git tag v2.0
 git push origin v2.0
 ```
 
+### On a Mac of our own
+
+GitHub's Mac runners can be scarce. A release's Mac jobs run on a self-hosted runner instead when the repository
+variable `METALVULKAN_RELEASE_RUNNER` is `local`; the DXVK packages and the publishing stay on GitHub's Linux runners.
+Only a tag's jobs do: pull requests and `main` never run on it.
+
+1. Register a runner with the label `metalvulkan-release` (repository settings, Actions, Runners), in a folder on a disk
+   with 20 GB free. It needs Xcode with the macOS 26 SDK or later, and Homebrew with meson, ninja, glslang, zstd and
+   osslsigncode.
+2. Give it these in its `.env`, so that nothing outside its folder changes:
+   - `DEVELOPER_DIR`: Xcode's `Contents/Developer`. The workflow then leaves `xcode-select` alone.
+   - `TMPDIR`: a folder of the runner's, for Xcode's derived data.
+   - `GIT_CONFIG_GLOBAL`: a file of the runner's, as the jobs set Git's user name.
+   - `HOMEBREW_NO_AUTO_UPDATE=1` and `HOMEBREW_NO_INSTALL_UPGRADE=1`.
+   - `VK_HEADERS`: the Vulkan headers' `include` folder. Without it the GPU tests install Homebrew's.
+3. Set the variable, start the runner (`./run.sh`) and push the tag. It takes one job at a time.
+4. Afterwards delete the variable, stop the runner and remove its registration (`./config.sh remove`).
+
 Keep generated packages and the local source and build trees out of commits. The releases hold the packages.

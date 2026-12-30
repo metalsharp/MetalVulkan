@@ -12,6 +12,8 @@ name: Release
 #              install MetalVulkan into Wines other than MetalSharp's: CrossOver, Gcenx's, Sikarugir, Whisky
 # A pushed tag vX.Y publishes them as one release, vX.Y, with each part a package of its own.
 # main and pull requests that change the build only build them (the archives are the run's artifacts).
+# A tag's Mac jobs run on a Mac of our own, the self-hosted runner labelled metalvulkan-release, when the repository
+# variable METALVULKAN_RELEASE_RUNNER is `local` (docs/release.md). Everything else stays on GitHub's runners.
 
 on:
   push:
@@ -43,7 +45,7 @@ env:
 jobs:
   dlls:
     name: ${{ matrix.lane }} DLLs
-    runs-on: macos-26
+    runs-on: ${{ startsWith(github.ref, 'refs/tags/v') && vars.METALVULKAN_RELEASE_RUNNER == 'local' && fromJSON('["self-hosted","macOS","ARM64","metalvulkan-release"]') || 'macos-26' }}
     strategy:
       fail-fast: false
       matrix:
@@ -74,6 +76,7 @@ jobs:
           if [ -n "$NGX_SIGNING_KEY" ]; then
             brew install osslsigncode
             export NGX_SIGNING_KEY_FILE="$RUNNER_TEMP/ngx-key.pem"
+            trap 'rm -f "$RUNNER_TEMP/ngx-key.pem"' EXIT
             printf '%s\n' "$NGX_SIGNING_KEY" > "$NGX_SIGNING_KEY_FILE"
           else
             echo "::warning::NGX_SIGNING_KEY is not set: nvngx.dll stays unsigned, and NGX will not load it"
@@ -231,15 +234,17 @@ jobs:
 
   moltenvk:
     name: universal MoltenVK
-    runs-on: macos-26
+    runs-on: ${{ startsWith(github.ref, 'refs/tags/v') && vars.METALVULKAN_RELEASE_RUNNER == 'local' && fromJSON('["self-hosted","macOS","ARM64","metalvulkan-release"]') || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Xcode
         run: |
-          # the newest installed Xcode: MoltenVK's macOS 26 features need its SDK
-          X="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' | sort -V | tail -1)"
-          sudo xcode-select -s "$X"
+          # the newest installed Xcode, or the one DEVELOPER_DIR names: MoltenVK's macOS 26 features need its SDK
+          if [ -z "${DEVELOPER_DIR:-}" ]; then
+            X="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' | sort -V | tail -1)"
+            sudo xcode-select -s "$X"
+          fi
           xcodebuild -version
           SDK="$(xcrun --sdk macosx --show-sdk-version)"
           echo "macOS SDK $SDK"
@@ -308,12 +313,14 @@ jobs:
   gpu-tests:
     name: MoltenVK GPU tests (virtual GPU)
     needs: moltenvk
-    runs-on: macos-26
+    runs-on: ${{ startsWith(github.ref, 'refs/tags/v') && vars.METALVULKAN_RELEASE_RUNNER == 'local' && fromJSON('["self-hosted","macOS","ARM64","metalvulkan-release"]') || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Tools
-        run: brew install glslang vulkan-headers zstd
+        run: |
+          brew install glslang zstd
+          [ -n "${VK_HEADERS:-}" ] || brew install vulkan-headers
 
       - uses: actions/download-artifact@v4
         with:
@@ -330,7 +337,7 @@ jobs:
           zstd -dq dist/*.tar.zst -o "$RUNNER_TEMP/mvk.tar"
           tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/mvk.tar"
           export MVK="$(echo "$RUNNER_TEMP"/moltenvk-*-universal)"
-          export VK_HEADERS="$(brew --prefix vulkan-headers)/include"
+          export VK_HEADERS="${VK_HEADERS:-$(brew --prefix vulkan-headers)/include}"
           # GitHub's macOS runners have Apple's paravirtual GPU, which lacks most of what the other tests check
           # (their devices fail to create, or Metal throws): those need a Mac's own GPU (make vk-test).
           export VK_TEST_ONLY="descpool fl122caps fp16denorm robust smcaps subgroup64"
@@ -338,7 +345,7 @@ jobs:
 
   wine-module:
     name: Wine module
-    runs-on: macos-26
+    runs-on: ${{ startsWith(github.ref, 'refs/tags/v') && vars.METALVULKAN_RELEASE_RUNNER == 'local' && fromJSON('["self-hosted","macOS","ARM64","metalvulkan-release"]') || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
 
