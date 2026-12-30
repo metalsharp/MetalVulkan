@@ -124,8 +124,8 @@ the pipelines it lists. DXVK's log ends with how many pipelines replay built and
 ## Caches and recovery
 
 MoltenVK keeps each game's pipeline cache (`<app>-<key>.mvkpc`), Metal binary archive and converted shaders
-(`<app>.msc/`) in `~/Library/Caches/MoltenVK`. The pipeline cache ends with a checksum and is written through
-`F_FULLFSYNC` before it replaces the old one; one that fails its checksum is renamed `.damaged` and rebuilt. Once a
+(`<app>.msc/`) in `~/Library/Caches/MoltenVK`. The pipeline cache ends with a checksum and is written before
+it replaces the old one, in that order on the disk too (`F_BARRIERFSYNC`); one that fails its checksum is renamed `.damaged` and rebuilt. Once a
 launch, in the background, pipeline caches of other MoltenVK builds unused for 3 days and binary archives of other
 macOS builds are removed, and `<app>.msc/` is cut back to 384 MB when it passes 512 MB, the files used longest ago
 first.
@@ -133,8 +133,10 @@ first.
 The binary archive is a set of files, `<app>-<macOS build>-s<n>-<gpu>.metalarchive`, one for each time it is written
 (soon after the first pipelines, then 30 seconds later at the earliest, the wait doubling up to 30 minutes, and at
 exit). Metal fails to write an archive a second time once it holds two pipelines that share a shader, and drops what
-was added in between, so no archive is written twice. All of a game's files are read at launch; past 256 files or
-1 GB the smallest, then the oldest, are removed. The working folders Metal's archiver leaves behind at each write
+was added in between, so no archive is written twice. All of a game's files are opened at launch, on other threads;
+the first pipeline waits for them. Past 256 files or 1 GB the smallest, then the oldest, are removed. Metal keeps an
+open archive in memory, so once fewer than 8 pipelines were made in each 3 seconds for half a minute the files are let
+go of, and they are opened again when 64 are made in 3 seconds, as when a level loads. The working folders Metal's archiver leaves behind at each write
 (`com.apple.gpuarchiver/gpuarchiver-*` in the user's cache folder, under the app's bundle identifier) are removed
 once they are an hour old.
 
@@ -145,6 +147,7 @@ the game's caches are set aside (renamed `.quarantine`) and built again.
 | Variable | Effect |
 | --- | --- |
 | `MVK_CONFIG_PIPELINE_CACHE_PRUNE=0` | Never remove old caches. |
+| `MVK_CONFIG_BINARY_ARCHIVE_KEEP=s` | How long the binary archive's files stay in memory while hardly any pipeline is made (default 30 s; `0` keeps them). |
 | `MVK_CONFIG_MSC_QUARANTINE=0` | Convert every shader, whatever happened to it before. |
 | `METALSHARP_SAFE_MODE=0` | Never set a game's caches aside. |
 | `MVK_CONFIG_GPU_ERROR_BUDGET=n` | Carry on after up to n page faults, timeouts or out-of-memory errors of a command buffer in 10 s, instead of losing the device at the first (default 0). |
