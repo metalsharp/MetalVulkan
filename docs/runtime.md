@@ -204,8 +204,9 @@ to SPIR-V first.
 ### Disk cache
 
 Converted shaders are kept on disk beside MoltenVK's pipeline cache (`<app>.msc/`, one file each), so a relaunch
-converts none of them again, even after a macOS update. The converter targets the GPU's Apple family and the running
-macOS.
+converts none of them again, even after a macOS update or after the same converter was installed again. The converter
+targets the GPU's Apple family and the running macOS. The libraries are mapped from these files, and one that no
+pipeline is being made of is let go of, so they take little memory.
 
 A pixel shader that writes the depth, in a pipeline without a depth attachment, is converted a second time without that
 output: Direct3D ignores it there, and Metal makes no pipeline of it.
