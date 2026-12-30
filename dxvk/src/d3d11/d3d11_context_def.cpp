@@ -193,7 +193,7 @@ namespace dxvk {
     // Any use of ExecuteCommandList will reset command list state
     // before the command list is actually executed.
     m_commandList = CreateCommandList();
-    m_chunkId = 0;
+    m_chunkId = ~0ull;
     
     if (RestoreDeferredContextState)
       RestoreCommandListState();
