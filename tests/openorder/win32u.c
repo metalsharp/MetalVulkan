@@ -38,6 +38,26 @@ VkResult win32u_create_instance(struct instance *instance)
     return VK_SUCCESS;
 }
 
+int win32u_finds_properties2(void)
+{
+    const char *extension = VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME;
+    VkInstanceCreateInfo info = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .enabledExtensionCount = 1,
+                                  .ppEnabledExtensionNames = &extension };
+    VkPhysicalDeviceProperties2 properties = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+    PFN_vkGetPhysicalDeviceProperties2 properties2;
+    PFN_vkEnumeratePhysicalDevices devices;
+    VkPhysicalDevice device;
+    VkInstance instance;
+    uint32_t count = 1;
+
+    if (p_vkCreateInstance(&info, NULL, &instance)) return 0;
+    properties2 = (PFN_vkGetPhysicalDeviceProperties2)p_vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceProperties2");
+    devices = (PFN_vkEnumeratePhysicalDevices)p_vkGetInstanceProcAddr(instance, "vkEnumeratePhysicalDevices");
+    if (properties2 && devices(instance, &count, &device) >= 0 && count) properties2(device, &properties);
+    ((PFN_vkDestroyInstance)p_vkGetInstanceProcAddr(instance, "vkDestroyInstance"))(instance, NULL);
+    return properties.properties.vendorID != 0;
+}
+
 VkResult win32u_create_device(struct instance *instance, struct device *device)
 {
     float priority = 1;

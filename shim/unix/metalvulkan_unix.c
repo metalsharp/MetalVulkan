@@ -136,10 +136,13 @@ static int is_ours(void *handle)
            made_by.dli_fbase == ours.dli_fbase;
 }
 
+/* MoltenVK's, with what win32u needs of a Vulkan 1.0 instance (wine_vulkan.c) */
+extern function_t vkGetInstanceProcAddr(void *instance, const char *name);
+
 static function_t get_instance_proc_addr(void *instance, const char *name)
 {
-    function_t get = !instance || is_ours(instance) ? functions[INSTANCE_PROC].ours : functions[INSTANCE_PROC].wine;
-    return ((get_proc_addr_t)get)(instance, name);
+    if (!instance || is_ours(instance)) return vkGetInstanceProcAddr(instance, name);
+    return ((get_proc_addr_t)functions[INSTANCE_PROC].wine)(instance, name);
 }
 
 static function_t get_device_proc_addr(void *device, const char *name)

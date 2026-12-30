@@ -21858,7 +21858,7 @@ index 534a414f..54fd0189 100644
  #pragma mark MVKDeviceObjectPool
  
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
-index 359f8a2b..48996e7c 100644
+index 359f8a2b..c5221735 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
 @@ -18,11 +18,14 @@
@@ -22159,7 +22159,7 @@ index 359f8a2b..48996e7c 100644
  				break;
  			}
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FMA_FEATURES_KHR: {
-@@ -650,11 +833,112 @@
+@@ -650,11 +833,116 @@
  				shaderReconvergenceFeatures->shaderMaximalReconvergence = _metalFeatures.maximalReconvergence;
  				break;
  			}
@@ -22219,6 +22219,10 @@ index 359f8a2b..48996e7c 100644
 +				unsizedFeatures->shaderUniformBufferUnsizedArray = true;
 +				break;
 +			}
++			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_DECODE_VP9_FEATURES_KHR: {
++				((VkPhysicalDeviceVideoDecodeVP9FeaturesKHR*)next)->videoDecodeVP9 = mvkCanDecodeVP9();
++				break;
++			}
 +			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_MAINTENANCE_1_FEATURES_KHR: {
 +				// Images and buffers never depend on a video profile.
 +				((VkPhysicalDeviceVideoMaintenance1FeaturesKHR*)next)->videoMaintenance1 = true;
@@ -22272,7 +22276,7 @@ index 359f8a2b..48996e7c 100644
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_RELAXED_EXTENDED_INSTRUCTION_FEATURES_KHR: {
  				auto* shaderRelaxedFeatures = (VkPhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR*)next;
  				shaderRelaxedFeatures->shaderRelaxedExtendedInstruction = true;
-@@ -665,6 +949,15 @@
+@@ -665,6 +953,15 @@
  				shaderSGUniformFeatures->shaderSubgroupUniformControlFlow = _metalFeatures.subgroupUniformControlFlow;
  				break;
  			}
@@ -22288,7 +22292,7 @@ index 359f8a2b..48996e7c 100644
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR: {
  				auto* swapchainMaintenance1Features = (VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR*)next;
  				swapchainMaintenance1Features->swapchainMaintenance1 = true;
-@@ -677,6 +970,80 @@
+@@ -677,6 +974,80 @@
  				formatFeatures->formatA4B4G4R4 = canSupport4444;
  				break;
  			}
@@ -22369,7 +22373,7 @@ index 359f8a2b..48996e7c 100644
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT: {
  				auto* depthFeatures = (VkPhysicalDeviceDepthClipControlFeaturesEXT*)next;
  				depthFeatures->depthClipControl = true;
-@@ -701,7 +1068,7 @@
+@@ -701,7 +1072,7 @@
  			}
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT: {
  				auto* extDynState3 = (VkPhysicalDeviceExtendedDynamicState3FeaturesEXT*)next;
@@ -22378,7 +22382,7 @@ index 359f8a2b..48996e7c 100644
  				extDynState3->extendedDynamicState3DepthClampEnable = true;
  				extDynState3->extendedDynamicState3PolygonMode = true;
  				extDynState3->extendedDynamicState3RasterizationSamples = false;
-@@ -721,7 +1088,7 @@
+@@ -721,7 +1092,7 @@
  				extDynState3->extendedDynamicState3ProvokingVertexMode = getMVKConfig().useMetalPrivateAPI;
  				extDynState3->extendedDynamicState3LineRasterizationMode = true;
  				extDynState3->extendedDynamicState3LineStippleEnable = false;
@@ -22387,7 +22391,7 @@ index 359f8a2b..48996e7c 100644
  				extDynState3->extendedDynamicState3ViewportWScalingEnable = false;
  				extDynState3->extendedDynamicState3ViewportSwizzle = false;
  				extDynState3->extendedDynamicState3CoverageToColorEnable = false;
-@@ -741,6 +1108,26 @@
+@@ -741,6 +1112,26 @@
  				interlockFeatures->fragmentShaderShadingRateInterlock = false;    // Requires variable rate shading; not supported yet in Metal
  				break;
  			}
@@ -22414,7 +22418,7 @@ index 359f8a2b..48996e7c 100644
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_2D_VIEW_OF_3D_FEATURES_EXT: {
  				auto* extFeatures = (VkPhysicalDeviceImage2DViewOf3DFeaturesEXT*)next;
  				extFeatures->image2DViewOf3D = _metalFeatures.placementHeaps;
-@@ -752,6 +1139,16 @@
+@@ -752,6 +1143,16 @@
  				legacyDitheringFeatures->legacyDithering = getMVKConfig().useMetalPrivateAPI;
  				break;
  			}
@@ -22431,7 +22435,7 @@ index 359f8a2b..48996e7c 100644
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTI_DRAW_FEATURES_EXT: {
  				auto* multiDrawFeatures = (VkPhysicalDeviceMultiDrawFeaturesEXT*)next;
  				multiDrawFeatures->multiDraw = true;
-@@ -772,6 +1169,12 @@
+@@ -772,6 +1173,12 @@
  				nonSeamlessFeatures->nonSeamlessCubeMap = getMVKConfig().useMetalPrivateAPI;
  				break;
  			}
@@ -22444,7 +22448,7 @@ index 359f8a2b..48996e7c 100644
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIMITIVE_TOPOLOGY_LIST_RESTART_FEATURES_EXT: {
  				auto* listRestartFeatures = (VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT*)next;
  				listRestartFeatures->primitiveTopologyListRestart = getMVKConfig().useMetalPrivateAPI;
-@@ -811,6 +1214,14 @@
+@@ -811,6 +1218,14 @@
  				ycbcr2Plane444Features->ycbcr2plane444Formats = true;
  				break;
  			}
@@ -22459,7 +22463,7 @@ index 359f8a2b..48996e7c 100644
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_FUNCTIONS_2_FEATURES_INTEL: {
  				auto* shaderIntFuncsFeatures = (VkPhysicalDeviceShaderIntegerFunctions2FeaturesINTEL*)next;
  				shaderIntFuncsFeatures->shaderIntegerFunctions2 = true;
-@@ -859,17 +1270,33 @@
+@@ -859,17 +1274,33 @@
  	supportedProps12.driverID = VK_DRIVER_ID_MOLTENVK;
  	strcpy(supportedProps12.driverName, kMVKMoltenVKDriverLayerName);
  	strcpy(supportedProps12.driverInfo, MVK_VERSION_STRING);
@@ -22496,7 +22500,7 @@ index 359f8a2b..48996e7c 100644
  	supportedProps12.shaderDenormFlushToZeroFloat64 = false;
  	supportedProps12.shaderRoundingModeRTEFloat16 = true;
  	supportedProps12.shaderRoundingModeRTEFloat32 = true;
-@@ -902,12 +1329,12 @@
+@@ -902,12 +1333,12 @@
  	supportedProps12.maxDescriptorSetUpdateAfterBindInputAttachments		= _properties.limits.maxDescriptorSetInputAttachments;
  	supportedProps12.supportedDepthResolveModes = (_metalFeatures.depthResolve
  												   ? VK_RESOLVE_MODE_SAMPLE_ZERO_BIT | VK_RESOLVE_MODE_MIN_BIT | VK_RESOLVE_MODE_MAX_BIT
@@ -22513,7 +22517,7 @@ index 359f8a2b..48996e7c 100644
  	supportedProps12.maxTimelineSemaphoreValueDifference = std::numeric_limits<uint64_t>::max();
  	supportedProps12.framebufferIntegerColorSampleCounts = _metalFeatures.supportedSampleCounts;
  
-@@ -1096,6 +1523,30 @@
+@@ -1096,6 +1527,30 @@
  				pipelineRobustnessProps->defaultRobustnessImages = supportedProps14.defaultRobustnessImages;
  				break;
  			}
@@ -22544,7 +22548,7 @@ index 359f8a2b..48996e7c 100644
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES: {
  				auto* pushDescProps = (VkPhysicalDevicePushDescriptorProperties*)next;
  				pushDescProps->maxPushDescriptors = supportedProps14.maxPushDescriptors;
-@@ -1244,12 +1695,79 @@
+@@ -1244,12 +1699,79 @@
                          supportedProps12.maxDescriptorSetUpdateAfterBindUniformBuffersDynamic + supportedProps12.maxDescriptorSetUpdateAfterBindStorageBuffersDynamic;
                  break;
              }
@@ -22625,7 +22629,7 @@ index 359f8a2b..48996e7c 100644
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_PROPERTIES: {
  				auto* shaderIntDotProperties = (VkPhysicalDeviceShaderIntegerDotProductProperties*)next;
  				shaderIntDotProperties->integerDotProduct8BitUnsignedAccelerated = supportedProps13.integerDotProduct8BitUnsignedAccelerated;
-@@ -1284,6 +1802,50 @@
+@@ -1284,6 +1806,50 @@
  				shaderIntDotProperties->integerDotProductAccumulatingSaturating64BitMixedSignednessAccelerated = supportedProps13.integerDotProductAccumulatingSaturating64BitMixedSignednessAccelerated;
  				break;
  			}
@@ -22676,7 +22680,7 @@ index 359f8a2b..48996e7c 100644
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_PROPERTIES: {
  				auto* divisorProps = (VkPhysicalDeviceVertexAttributeDivisorProperties*)next;
  				divisorProps->maxVertexAttribDivisor = supportedProps14.maxVertexAttribDivisor;
-@@ -1311,6 +1873,43 @@
+@@ -1311,6 +1877,43 @@
  				nestedCmdBuffProps->maxCommandBufferNestingLevel = std::numeric_limits<uint32_t>::max();
  				break;
  			}
@@ -22720,7 +22724,7 @@ index 359f8a2b..48996e7c 100644
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTI_DRAW_PROPERTIES_EXT: {
  				auto* multiDrawProps = (VkPhysicalDeviceMultiDrawPropertiesEXT*)next;
  				// Each draw is encoded as a separate command, so no limit is imposed.
-@@ -1340,6 +1939,82 @@
+@@ -1340,6 +1943,82 @@
  				sampLocnProps->variableSampleLocations = true;
  				break;
  			}
@@ -22803,7 +22807,7 @@ index 359f8a2b..48996e7c 100644
  			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_PROPERTIES_EXT: {
  				// VkPhysicalDeviceVertexAttributeDivisorPropertiesEXT is different than the promoted VkPhysicalDeviceVertexAttributeDivisorProperties.
  				auto* divisorProps = (VkPhysicalDeviceVertexAttributeDivisorPropertiesEXT*)next;
-@@ -1487,6 +2162,16 @@
+@@ -1487,6 +2166,16 @@
  	if (_features.tessellationShader) {
  		pVk11Props->subgroupSupportedStages |= VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT;
  	}
@@ -22820,7 +22824,7 @@ index 359f8a2b..48996e7c 100644
  	pVk11Props->subgroupSupportedOperations = VK_SUBGROUP_FEATURE_BASIC_BIT;
  	if (_metalFeatures.simdPermute || _metalFeatures.quadPermute) {
  		pVk11Props->subgroupSupportedOperations |= (VK_SUBGROUP_FEATURE_VOTE_BIT |
-@@ -1505,6 +2190,10 @@
+@@ -1505,6 +2194,10 @@
  	if (_metalFeatures.quadPermute) {
  		pVk11Props->subgroupSupportedOperations |= VK_SUBGROUP_FEATURE_QUAD_BIT;
  	}
@@ -22831,7 +22835,7 @@ index 359f8a2b..48996e7c 100644
  	pVk11Props->subgroupQuadOperationsInAllStages = _metalFeatures.quadPermute;
  }
  
-@@ -1559,7 +2248,9 @@
+@@ -1559,7 +2252,9 @@
  	constexpr VkImageUsageFlags supportedUsageFlags = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
  		VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
  		VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
@@ -22842,7 +22846,7 @@ index 359f8a2b..48996e7c 100644
  	if (usage & ~supportedUsageFlags) {
  		return VK_ERROR_FORMAT_NOT_SUPPORTED;
  	}
-@@ -1576,6 +2267,10 @@
+@@ -1576,6 +2271,10 @@
  		{VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT},
  		{VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT, VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT},
  		{VK_IMAGE_USAGE_HOST_TRANSFER_BIT, VK_FORMAT_FEATURE_2_HOST_IMAGE_TRANSFER_BIT},
@@ -22853,7 +22857,7 @@ index 359f8a2b..48996e7c 100644
  	};
  	for (auto combo : usageFeatureCombos) {
  		if (mvkIsAnyFlagEnabled(usage, combo.first) &&
-@@ -1588,6 +2283,19 @@
+@@ -1588,6 +2287,19 @@
  	const auto placementHeapFlags = VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT |
  	                                VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT |
  	                                VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT;
@@ -22873,7 +22877,7 @@ index 359f8a2b..48996e7c 100644
  	if (!_metalFeatures.placementHeaps && mvkIsAnyFlagEnabled(flags, placementHeapFlags)) {
  		return VK_ERROR_FORMAT_NOT_SUPPORTED;
  	}
-@@ -1742,7 +2450,7 @@
+@@ -1742,7 +2454,7 @@
  	pImageFormatProperties->maxExtent = maxExt;
  	pImageFormatProperties->maxMipLevels = maxLevels;
  	pImageFormatProperties->maxArrayLayers = maxLayers;
@@ -22882,7 +22886,7 @@ index 359f8a2b..48996e7c 100644
  	pImageFormatProperties->maxResourceSize = kMVKUndefinedLargeUInt64;
  
  	return VK_SUCCESS;
-@@ -1752,12 +2460,15 @@
+@@ -1752,12 +2464,15 @@
  													 VkImageFormatProperties2* pImageFormatProperties) {
  
  	auto usage = pImageFormatInfo->usage;
@@ -22898,7 +22902,7 @@ index 359f8a2b..48996e7c 100644
  				for (auto* nextProps = (VkBaseOutStructure*)pImageFormatProperties->pNext; nextProps; nextProps = nextProps->pNext) {
  					if (nextProps->sType == VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES) {
  						auto* pExtImgFmtProps = (VkExternalImageFormatProperties*)nextProps;
-@@ -1801,10 +2512,12 @@
+@@ -1801,10 +2516,12 @@
  
  	if ( !_pixelFormats.isSupported(pImageFormatInfo->format) ) { return VK_ERROR_FORMAT_NOT_SUPPORTED; }
  
@@ -22915,7 +22919,7 @@ index 359f8a2b..48996e7c 100644
  }
  
  void MVKPhysicalDevice::getExternalBufferProperties(const VkPhysicalDeviceExternalBufferInfo* pExternalBufferInfo,
-@@ -1819,6 +2532,8 @@
+@@ -1819,6 +2536,8 @@
  		case VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT:
  		case VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_MAPPED_FOREIGN_MEMORY_BIT_EXT:
  			return _hostPointerExternalMemoryProperties;
@@ -22924,7 +22928,7 @@ index 359f8a2b..48996e7c 100644
  		case VK_EXTERNAL_MEMORY_HANDLE_TYPE_MTLBUFFER_BIT_EXT:
  			return _mtlBufferExternalMemoryProperties;
  		case VK_EXTERNAL_MEMORY_HANDLE_TYPE_MTLHEAP_BIT_EXT:
-@@ -1833,6 +2548,8 @@
+@@ -1833,6 +2552,8 @@
  		case VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT:
  		case VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_MAPPED_FOREIGN_MEMORY_BIT_EXT:
  			return _hostPointerExternalMemoryProperties;
@@ -22933,7 +22937,7 @@ index 359f8a2b..48996e7c 100644
  		case VK_EXTERNAL_MEMORY_HANDLE_TYPE_MTLTEXTURE_BIT_EXT:
  			// We cannot export images that have no Metal counterparts. This is because we are emulating them via multiple MTLTextures
  			// and we would require to export multiple MTLTextures. We let them export them as a heap whenever possible.
-@@ -1846,6 +2563,18 @@
+@@ -1846,6 +2567,18 @@
  	}
  }
  
@@ -22952,7 +22956,7 @@ index 359f8a2b..48996e7c 100644
  uint32_t MVKPhysicalDevice::getExternalResourceMemoryTypeBits(VkExternalMemoryHandleTypeFlagBits handleType,
  															  const void* handle) const {
  	// MTLBuffer and MTLTextures are resources. MTLHeap is not according to Metal
-@@ -1890,6 +2619,17 @@
+@@ -1890,6 +2623,17 @@
  	void* next = pExternalSemaphoreProperties->pNext;
  	*pExternalSemaphoreProperties = _emptyExtSemProps;
  	pExternalSemaphoreProperties->pNext = next;
@@ -22970,7 +22974,7 @@ index 359f8a2b..48996e7c 100644
  }
  
  VkResult MVKPhysicalDevice::getCalibrateableTimeDomains(uint32_t* pTimeDomainCount, VkTimeDomainEXT* pTimeDomains) {
-@@ -1901,7 +2641,10 @@
+@@ -1901,7 +2645,10 @@
  	// -[MTLDevice sampleTimestamps:gpuTimestamp:] returns the CPU
  	// timestamp in the mach_absolute_time() domain, which is CLOCK_UPTIME_RAW
  	// (cf. Libc/gen/clock_gettime.c).
@@ -22982,7 +22986,7 @@ index 359f8a2b..48996e7c 100644
  	std::copy_n(domains, min(*pTimeDomainCount, kMaxTimeDomains), pTimeDomains);
  	if (*pTimeDomainCount < kMaxTimeDomains) { return VK_INCOMPLETE; }
  	*pTimeDomainCount = kMaxTimeDomains;
-@@ -1914,6 +2657,117 @@
+@@ -1914,6 +2661,117 @@
  	return VK_SUCCESS;
  }
  
@@ -23100,7 +23104,7 @@ index 359f8a2b..48996e7c 100644
  
  #pragma mark Surfaces
  
-@@ -1992,6 +2846,21 @@
+@@ -1992,6 +2850,21 @@
  				((VkSurfaceCapabilitiesPresentWait2KHR*)next)->presentWait2Supported = true;
  				break;
  			}
@@ -23122,7 +23126,7 @@ index 359f8a2b..48996e7c 100644
  			default:
  				break;
  		}
-@@ -2242,24 +3111,28 @@
+@@ -2242,24 +3115,28 @@
  		qfProps.queueCount = kMVKQueueCountPerQueueFamily;
  		qfProps.timestampValidBits = 64;
  		qfProps.minImageTransferGranularity = { 1, 1, 1};
@@ -23156,7 +23160,7 @@ index 359f8a2b..48996e7c 100644
  			_queueFamilies.push_back(new MVKQueueFamily(this, qfIdx++, &qfProps));
  		}
  
-@@ -2315,6 +3188,20 @@
+@@ -2315,6 +3192,20 @@
  						pGlobalPriorityProps->priorities[2] = VK_QUEUE_GLOBAL_PRIORITY_HIGH;
  						break;
  					}
@@ -23177,7 +23181,7 @@ index 359f8a2b..48996e7c 100644
  					default:
  						break;
  				}
-@@ -2371,7 +3258,7 @@
+@@ -2371,7 +3262,7 @@
  					budgetProps->heapBudget[1] = (VkDeviceSize)mvkGetAvailableMemorySize();
  					budgetProps->heapUsage[1] = (VkDeviceSize)mvkGetUsedMemorySize();
  				}
@@ -23186,7 +23190,7 @@ index 359f8a2b..48996e7c 100644
  				auto currentAllocatedSize = (VkDeviceSize)getCurrentAllocatedSize();
  				if (budgetProps->heapUsage[1] > currentAllocatedSize) {
  					// mapped memory can't be larger than total memory, so ignore and zero-out
-@@ -2446,7 +3333,9 @@
+@@ -2446,7 +3337,9 @@
  	mvkClear(&_properties);	// Start with everything cleared
  
  	_properties.apiVersion = getInstance()->getAPIVersion();
@@ -23197,7 +23201,7 @@ index 359f8a2b..48996e7c 100644
  
  	initGPUInfoProperties();
  	initPipelineCacheUUID();
-@@ -2569,8 +3458,10 @@
+@@ -2569,8 +3462,10 @@
  		_metalFeatures.subgroupUniformControlFlow = true;
  		_metalFeatures.maximalReconvergence = true;
  
@@ -23210,7 +23214,7 @@ index 359f8a2b..48996e7c 100644
  
  		// Don't use barriers in render passes on Apple GPUs. Apple GPUs don't support them,
  		// and in fact Metal's validation layer will complain if you try to use them.
-@@ -2625,12 +3516,13 @@
+@@ -2625,12 +3520,13 @@
  		_metalFeatures.samplerClampToBorder = !MVK_TVOS || mvkOSVersionIsAtLeast(16.0);
  		_metalFeatures.samplerMirrorClampToEdge = !MVK_TVOS || mvkOSVersionIsAtLeast(16.0);
  		_metalFeatures.simdReduction = true;
@@ -23226,7 +23230,7 @@ index 359f8a2b..48996e7c 100644
  	}
  
  // iOS, tvOS and visionOS adjustments necessary when running on the simulator.
-@@ -2643,7 +3535,7 @@
+@@ -2643,7 +3539,7 @@
  	_metalFeatures.mslVersion = SPIRV_CROSS_NAMESPACE::CompilerMSL::Options::make_msl_version(maj, min);
  
  #if MVK_XCODE_26
@@ -23235,7 +23239,7 @@ index 359f8a2b..48996e7c 100644
  		_metalFeatures.mslVersionEnum = MTLLanguageVersion4_0;
  		setMSLVersion(4, 0);
  	} else
-@@ -2668,6 +3560,22 @@
+@@ -2668,6 +3564,22 @@
  	_metalFeatures.programmableSamplePositions = _mtlDevice.areProgrammableSamplePositionsSupported;
  	_metalFeatures.rasterOrderGroups = _mtlDevice.areRasterOrderGroupsSupported;
  	_metalFeatures.pullModelInterpolation = _mtlDevice.supportsPullModelInterpolation;
@@ -23258,7 +23262,7 @@ index 359f8a2b..48996e7c 100644
  
  	// Both current and deprecated properties are retrieved and OR'd together, due to a
  	// Metal bug that, in some environments, returned true for one and false for the other.
-@@ -2712,8 +3620,9 @@
+@@ -2712,8 +3624,9 @@
                  break;
              case kAppleVendorId:
                  _metalFeatures.maxSubgroupSize = 32;
@@ -23270,7 +23274,7 @@ index 359f8a2b..48996e7c 100644
                  break;
              default:
                  // Apply a sane default.
-@@ -2726,6 +3635,9 @@
+@@ -2726,6 +3639,9 @@
  
  	// Argument buffers
  	_metalFeatures.argumentBuffersTier = _mtlDevice.argumentBuffersSupport;
@@ -23280,7 +23284,7 @@ index 359f8a2b..48996e7c 100644
  
  	// Metal argument buffer support for descriptor sets is supported on macOS 11.0 or later,
  	// or on older versions of macOS using an Intel GPU, or on iOS & tvOS 16.0 or later (Metal 3).
-@@ -2738,6 +3650,8 @@
+@@ -2738,6 +3654,8 @@
  													_metalFeatures.argumentBuffersTier >= MTLArgumentBuffersTier2);
  
  	_isUsingMetalArgumentBuffers = _metalFeatures.descriptorSetArgumentBuffers && getMVKConfig().useMetalArgumentBuffers;
@@ -23289,7 +23293,7 @@ index 359f8a2b..48996e7c 100644
  
  #define checkSupportsMTLCounterSamplingPoint(mtlSP, mvkSP)  \
  	if ([_mtlDevice supportsCounterSampling: MTLCounterSamplingPointAt ##mtlSP ##Boundary]) {  \
-@@ -2787,6 +3701,76 @@
+@@ -2787,6 +3705,76 @@
  	_metalFeatures.renderWithoutAttachments = true;
  }
  
@@ -23366,7 +23370,7 @@ index 359f8a2b..48996e7c 100644
  bool MVKPhysicalDevice::isTier2MetalArgumentBuffers() {
  	return _isUsingMetalArgumentBuffers && (_metalFeatures.argumentBuffersTier >= MTLArgumentBuffersTier2);
  }
-@@ -2794,12 +3778,13 @@
+@@ -2794,12 +3782,13 @@
  // Initializes the physical device features of this instance.
  void MVKPhysicalDevice::initFeatures() {
  	mvkClear(&_features);	// Start with everything cleared
@@ -23381,7 +23385,7 @@ index 359f8a2b..48996e7c 100644
      _features.depthBiasClamp = true;
      _features.fillModeNonSolid = true;
      _features.largePoints = true;
-@@ -2808,16 +3793,36 @@
+@@ -2808,16 +3797,36 @@
      _features.samplerAnisotropy = true;
      _features.shaderImageGatherExtended = true;
      _features.shaderStorageImageExtendedFormats = true;
@@ -23418,7 +23422,7 @@ index 359f8a2b..48996e7c 100644
  
  	_features.shaderSampledImageArrayDynamicIndexing = _metalFeatures.arrayOfTextures;
  	_features.textureCompressionBC = _gpuCapabilities.supportsBCTextureCompression;
-@@ -2828,7 +3833,7 @@
+@@ -2828,7 +3837,7 @@
      _features.depthClamp = true;
  
      _features.shaderStorageImageArrayDynamicIndexing = _metalFeatures.arrayOfTextures;
@@ -23427,7 +23431,7 @@ index 359f8a2b..48996e7c 100644
  
      if ( supportsMTLGPUFamily(Apple1) ) {
          _features.textureCompressionETC2 = true;
-@@ -2869,7 +3874,7 @@
+@@ -2869,7 +3878,7 @@
  	_vulkan12NoExtFeatures.samplerMirrorClampToEdge = _metalFeatures.samplerMirrorClampToEdge;
  	_vulkan12NoExtFeatures.drawIndirectCount = _metalFeatures.indirectDrawing;
  	_vulkan12NoExtFeatures.descriptorIndexing = _metalFeatures.arrayOfTextures && _metalFeatures.arrayOfSamplers;
@@ -23436,7 +23440,7 @@ index 359f8a2b..48996e7c 100644
  	_vulkan12NoExtFeatures.shaderOutputViewportIndex = _features.multiViewport;
  	_vulkan12NoExtFeatures.shaderOutputLayer = _metalFeatures.layeredRendering;
  	_vulkan12NoExtFeatures.subgroupBroadcastDynamicId = _metalFeatures.simdPermute || _metalFeatures.quadPermute;
-@@ -2919,7 +3924,7 @@
+@@ -2919,7 +3928,7 @@
  	_properties.limits.maxSamplerAnisotropy = 16;
  
      _properties.limits.maxVertexInputAttributes = 31;
@@ -23445,7 +23449,7 @@ index 359f8a2b..48996e7c 100644
  
      _properties.limits.maxVertexInputBindingStride = supportsMTLGPUFamily(Apple2) ? kMVKUndefinedLargeUInt32 : (4 * KIBI);
  	_properties.limits.maxVertexInputAttributeOffset = _properties.limits.maxVertexInputBindingStride - 1;
-@@ -2931,20 +3936,30 @@
+@@ -2931,20 +3940,30 @@
  	_properties.limits.maxPerStageDescriptorStorageImages = _metalFeatures.maxPerStageStorageTextureCount;
  	_properties.limits.maxPerStageDescriptorInputAttachments = _metalFeatures.maxPerStageTextureCount;
  
@@ -23485,7 +23489,7 @@ index 359f8a2b..48996e7c 100644
  	_properties.limits.maxCombinedClipAndCullDistances = max(_properties.limits.maxClipDistances,
  															 _properties.limits.maxCullDistances);  // If supported, these consume the same slots.
  
-@@ -3143,13 +4158,23 @@
+@@ -3143,13 +4162,23 @@
  
      // Unsupported features - set to zeros generally
  
@@ -23516,7 +23520,7 @@ index 359f8a2b..48996e7c 100644
  }
  
  #if MVK_MACOS
-@@ -3288,6 +4313,19 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3288,6 +4317,19 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  
  #endif	//MVK_MACOS
  
@@ -23536,7 +23540,7 @@ index 359f8a2b..48996e7c 100644
  // Since this is a uint8_t array, use Big-Endian byte ordering,
  // so a hex dump of the array is human readable in its parts.
  void MVKPhysicalDevice::initPipelineCacheUUID() {
-@@ -3299,8 +4337,14 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3299,8 +4341,14 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  
  	// First 4 bytes contains MoltenVK revision.
  	// This is captured either as the MoltenVK Git revision, or if that's not available, as the MoltenVK version.
@@ -23551,7 +23555,7 @@ index 359f8a2b..48996e7c 100644
  	*(uint32_t*)&_properties.pipelineCacheUUID[uuidComponentOffset] = NSSwapHostIntToBig(mvkRev);
  	uuidComponentOffset += sizeof(mvkRev);
  
-@@ -3313,8 +4357,19 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3313,8 +4361,19 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	// might affect the contents of the pipeline cache (mostly MSL content).
  	uint32_t mtlFeatures = 0;
  	mtlFeatures |= _isUsingMetalArgumentBuffers << 0;
@@ -23571,7 +23575,7 @@ index 359f8a2b..48996e7c 100644
  }
  
  // Combine OS major (8 bits), OS minor (8 bits), Mac GPU family (8 bits), and
-@@ -3468,9 +4523,17 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3468,9 +4527,17 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  #endif
  }
  
@@ -23590,7 +23594,7 @@ index 359f8a2b..48996e7c 100644
  	} else {
  		// There's actually no way to query the total physical VRAM on the device in Metal.
  		// Just default to using the recommended max working set size (i.e. the budget).
-@@ -3481,10 +4544,103 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3481,10 +4548,103 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  // If possible, retrieve from the MTLDevice, otherwise from available memory size, or a fixed conservative estimate.
  uint64_t MVKPhysicalDevice::getRecommendedMaxWorkingSetSize() {
  	if ( [_mtlDevice respondsToSelector: @selector(recommendedMaxWorkingSetSize)]) {
@@ -23696,7 +23700,7 @@ index 359f8a2b..48996e7c 100644
  }
  
  // If possible, retrieve from the MTLDevice, otherwise use the current memory used by this process.
-@@ -3518,6 +4674,14 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3518,6 +4678,14 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	_hostPointerExternalMemoryProperties.compatibleHandleTypes = (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT |
  																  VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_MAPPED_FOREIGN_MEMORY_BIT_EXT);
  
@@ -23711,7 +23715,7 @@ index 359f8a2b..48996e7c 100644
  	// Buffers
  	_mtlBufferExternalMemoryProperties.externalMemoryFeatures = (VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT |
  																 VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT);
-@@ -3545,6 +4709,22 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3545,6 +4713,22 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	}
  }
  
@@ -23734,7 +23738,7 @@ index 359f8a2b..48996e7c 100644
  void MVKPhysicalDevice::initExtensions() {
  	MVKExtensionList* pWritableExtns = (MVKExtensionList*)&_supportedExtensions;
  	pWritableExtns->disableAllButEnabledDeviceExtensions();
-@@ -3555,6 +4735,26 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3555,6 +4739,26 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	if (!_metalFeatures.maximalReconvergence) {
  		pWritableExtns->vk_KHR_shader_maximal_reconvergence.enabled = false;
  	}
@@ -23761,7 +23765,7 @@ index 359f8a2b..48996e7c 100644
  	if (!_metalFeatures.quadControlFlow || !_metalFeatures.quadPermute) {
  		pWritableExtns->vk_KHR_shader_quad_control.enabled = false;
  	}
-@@ -3567,6 +4767,20 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3567,6 +4771,23 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	if (!_metalFeatures.rasterOrderGroups) {
  		pWritableExtns->vk_EXT_fragment_shader_interlock.enabled = false;
  	}
@@ -23774,6 +23778,9 @@ index 359f8a2b..48996e7c 100644
 +	if ( !mvkCanDecodeAV1() ) {
 +		pWritableExtns->vk_KHR_video_decode_av1.enabled = false;
 +	}
++	if ( !mvkCanDecodeVP9() ) {
++		pWritableExtns->vk_KHR_video_decode_vp9.enabled = false;
++	}
 +	if ( !mvkCanEncodeVideo() ) {
 +		pWritableExtns->vk_KHR_video_encode_queue.enabled = false;
 +		pWritableExtns->vk_KHR_video_encode_h264.enabled = false;
@@ -23782,7 +23789,7 @@ index 359f8a2b..48996e7c 100644
  	if (!_metalFeatures.postDepthCoverage) {
  		pWritableExtns->vk_EXT_post_depth_coverage.enabled = false;
  	}
-@@ -3582,6 +4796,17 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3582,6 +4803,17 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		pWritableExtns->vk_EXT_shader_subgroup_ballot.enabled = false;
  		pWritableExtns->vk_EXT_shader_subgroup_vote.enabled = false;
  	}
@@ -23800,7 +23807,7 @@ index 359f8a2b..48996e7c 100644
  	if (!_metalFeatures.shaderBarycentricCoordinates) {
  		pWritableExtns->vk_KHR_fragment_shader_barycentric.enabled = false;
  		pWritableExtns->vk_NV_fragment_shader_barycentric.enabled = false;
-@@ -3592,18 +4817,40 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3592,14 +4824,36 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	if (!_metalFeatures.placementHeaps) {
  		pWritableExtns->vk_EXT_image_2d_view_of_3d.enabled = false;
  	}
@@ -23817,10 +23824,7 @@ index 359f8a2b..48996e7c 100644
  		pWritableExtns->vk_KHR_buffer_device_address.enabled = false;
  		pWritableExtns->vk_EXT_buffer_device_address.enabled = false;
 +		pWritableExtns->vk_KHR_device_address_commands.enabled = false;
- 	}
--
--	if (!_gpuCapabilities.isAppleGPU) {
--		pWritableExtns->vk_AMD_shader_image_load_store_lod.enabled = false;
++	}
 +	if ( !supportsDescriptorHeaps() ) {
 +		pWritableExtns->vk_EXT_descriptor_heap.enabled = false;
 +	}
@@ -23838,14 +23842,10 @@ index 359f8a2b..48996e7c 100644
 +	}
 +	if (!_metalFeatures.accelerationStructures || !_supportsRaytracingFromRender || !MVK_SPIRV_CROSS_RT_PROFILE) {
 +		pWritableExtns->vk_KHR_ray_query.enabled = false;
-+	}
-+
-+	if (!_gpuCapabilities.isAppleGPU) {
-+		pWritableExtns->vk_AMD_shader_image_load_store_lod.enabled = false;
- 		pWritableExtns->vk_IMG_format_pvrtc.enabled = false;
  	}
  
-@@ -3612,6 +4859,7 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+ 	if (!_gpuCapabilities.isAppleGPU) {
+@@ -3612,6 +4866,7 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  #endif
  		pWritableExtns->vk_EXT_legacy_dithering.enabled = false;
  		pWritableExtns->vk_EXT_non_seamless_cube_map.enabled = false;
@@ -23853,7 +23853,7 @@ index 359f8a2b..48996e7c 100644
  		pWritableExtns->vk_EXT_primitive_topology_list_restart.enabled = false;
  		pWritableExtns->vk_EXT_provoking_vertex.enabled = false;
  #if MVK_USE_METAL_PRIVATE_API
-@@ -3763,6 +5011,67 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3763,6 +5018,67 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	[nsUUID release];																		// temp release
  }
  
@@ -23921,7 +23921,7 @@ index 359f8a2b..48996e7c 100644
  MVKPhysicalDevice::~MVKPhysicalDevice() {
  	mvkDestroyContainerContents(_queueFamilies);
  	[_timestampMTLCounterSet release];
-@@ -3851,9 +5160,46 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3851,9 +5167,46 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	return _currentOffset;
  }
  
@@ -23968,7 +23968,7 @@ index 359f8a2b..48996e7c 100644
  // Returns core device commands and enabled extension device commands.
  PFN_vkVoidFunction MVKDevice::getProcAddr(const char* pName) {
  	MVKInstance* pMVKInst = _physicalDevice->_mvkInstance;
-@@ -3867,6 +5213,12 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3867,6 +5220,12 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	return isSupported ? pMVKPA->functionPointer : nullptr;
  }
  
@@ -23981,7 +23981,7 @@ index 359f8a2b..48996e7c 100644
  MVKQueue* MVKDevice::getQueue(uint32_t queueFamilyIndex, uint32_t queueIndex) {
  	return _queuesByQueueFamilyIndex[queueFamilyIndex][queueIndex];
  }
-@@ -3895,7 +5247,45 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3895,7 +5254,45 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	return rslt;
  }
  
@@ -24027,7 +24027,7 @@ index 359f8a2b..48996e7c 100644
  	lock_guard<mutex> lock(_sem4Lock);
  
  	setConfigurationResult(VK_ERROR_DEVICE_LOST);
-@@ -3915,17 +5305,94 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -3915,17 +5312,94 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	return getConfigurationResult();
  }
  
@@ -24126,7 +24126,7 @@ index 359f8a2b..48996e7c 100644
  
  	// Check whether the layout has a variable-count descriptor, and if so, whether we can support it.
  	for (auto* next = (VkBaseOutStructure*)pSupport->pNext; next; next = next->pNext) {
-@@ -4017,6 +5484,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4017,6 +5491,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  				case VK_DESCRIPTOR_TYPE_SAMPLER:
  					mtlSampCnt += pBind->descriptorCount;
  					break;
@@ -24138,7 +24138,7 @@ index 359f8a2b..48996e7c 100644
  				case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
  					mtlTexCnt += pBind->descriptorCount;
  					mtlSampCnt += pBind->descriptorCount;
-@@ -4034,6 +5506,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4034,6 +5513,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
  			maxVarDescCount = mtlFeats.maxPerStageBufferCount - mtlBuffCnt;
  			break;
@@ -24148,7 +24148,7 @@ index 359f8a2b..48996e7c 100644
  		case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK:
  			maxVarDescCount = (uint32_t)min<VkDeviceSize>(mtlFeats.maxMTLBufferSize, numeric_limits<uint32_t>::max());
  			break;
-@@ -4045,11 +5520,18 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4045,11 +5527,18 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
  		case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
  				maxVarDescCount = min(mtlFeats.maxPerStageTextureCount - mtlTexCnt,
@@ -24168,7 +24168,7 @@ index 359f8a2b..48996e7c 100644
  		case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
  				maxVarDescCount = min(mtlFeats.maxPerStageTextureCount - mtlTexCnt,
  						    		  mtlFeats.maxPerStageSamplerCount - mtlSampCnt);
-@@ -4133,6 +5615,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4133,6 +5622,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  			case VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_EXT:
  				pTimestamps[tsIdx] = cpuStart;
  				break;
@@ -24180,7 +24180,7 @@ index 359f8a2b..48996e7c 100644
  			default:
  				continue;
  		}
-@@ -4185,12 +5672,17 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4185,12 +5679,17 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  
  MVKBuffer* MVKDevice::createBuffer(const VkBufferCreateInfo* pCreateInfo,
  								   const VkAllocationCallbacks* pAllocator) {
@@ -24199,7 +24199,7 @@ index 359f8a2b..48996e7c 100644
  	removeBuffer(mvkBuff);
  	mvkBuff->destroy();
  }
-@@ -4221,12 +5713,17 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4221,12 +5720,17 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
      MVKImage* mvkImg = (swapchainInfo)
          ? new MVKPeerSwapchainImage(this, pCreateInfo, (MVKSwapchain*)swapchainInfo->swapchain, uint32_t(-1))
          : new MVKImage(this, pCreateInfo);
@@ -24217,7 +24217,7 @@ index 359f8a2b..48996e7c 100644
  	removeImage(mvkImg);
  	mvkImg->destroy();
  }
-@@ -4281,6 +5778,7 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4281,6 +5785,7 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  										 const VkAllocationCallbacks* pAllocator) {
  	const VkSemaphoreTypeCreateInfo* pTypeCreateInfo = nullptr;
  	const VkExportMetalObjectCreateInfoEXT* pExportInfo = nullptr;
@@ -24225,7 +24225,7 @@ index 359f8a2b..48996e7c 100644
  	const VkImportMetalSharedEventInfoEXT* pImportInfo = nullptr;
  	for (auto* next = (const VkBaseInStructure*)pCreateInfo->pNext; next; next = next->pNext) {
  		switch (next->sType) {
-@@ -4293,6 +5791,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4293,6 +5798,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  			case VK_STRUCTURE_TYPE_IMPORT_METAL_SHARED_EVENT_INFO_EXT:
  				pImportInfo = (VkImportMetalSharedEventInfoEXT*)next;
  				break;
@@ -24235,7 +24235,7 @@ index 359f8a2b..48996e7c 100644
  			default:
  				break;
  		}
-@@ -4300,6 +5801,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4300,6 +5808,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  
  	if (pTypeCreateInfo && pTypeCreateInfo->semaphoreType == VK_SEMAPHORE_TYPE_TIMELINE) {
  		return new MVKTimelineSemaphoreMTLEvent(this, pCreateInfo, pTypeCreateInfo, pExportInfo, pImportInfo);
@@ -24245,7 +24245,7 @@ index 359f8a2b..48996e7c 100644
  	} else {
  		switch (_physicalDevice->_vkSemaphoreStyle) {
  			case MVKSemaphoreStyleUseMTLEvent:  return new MVKSemaphoreMTLEvent(this, pCreateInfo, pExportInfo, pImportInfo);
-@@ -4347,6 +5851,12 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4347,6 +5858,12 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	if (mvkEvent) { mvkEvent->destroy(); }
  }
  
@@ -24258,7 +24258,7 @@ index 359f8a2b..48996e7c 100644
  MVKQueryPool* MVKDevice::createQueryPool(const VkQueryPoolCreateInfo* pCreateInfo,
                                           const VkAllocationCallbacks* pAllocator) {
  	@autoreleasepool {
-@@ -4355,8 +5865,20 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4355,8 +5872,20 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  				return new MVKOcclusionQueryPool(this, pCreateInfo);
  			case VK_QUERY_TYPE_TIMESTAMP:
  				return new MVKTimestampQueryPool(this, pCreateInfo);
@@ -24279,7 +24279,7 @@ index 359f8a2b..48996e7c 100644
  			default:
  				return new MVKUnsupportedQueryPool(this, pCreateInfo);
  		}
-@@ -4398,6 +5920,214 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4398,6 +5927,214 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	if (mvkPLL) { mvkPLL->destroy(); }
  }
  
@@ -24494,7 +24494,7 @@ index 359f8a2b..48996e7c 100644
  template<typename PipelineType, typename PipelineInfoType>
  VkResult MVKDevice::createPipelines(VkPipelineCache pipelineCache,
                                      uint32_t count,
-@@ -4416,6 +6146,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4416,6 +6153,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  			if (ignoreFurtherPipelines) { continue; }
  
  			const PipelineInfoType* pCreateInfo = &pCreateInfos[plIdx];
@@ -24503,7 +24503,7 @@ index 359f8a2b..48996e7c 100644
  			const VkPipelineCreateFlags2 createFlags = MVKPipeline::getPipelineCreateFlags(pCreateInfo);
  
  			// See if this pipeline has a parent. This can come either directly
-@@ -4428,10 +6160,44 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4428,10 +6167,44 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  				parentPL = vkParentPL ? (MVKPipeline*)vkParentPL : VK_NULL_HANDLE;
  			}
  
@@ -24549,7 +24549,7 @@ index 359f8a2b..48996e7c 100644
  				pPipelines[plIdx] = (VkPipeline)mvkPL;
  			} else {
  				// If creation was unsuccessful, destroy the broken pipeline, change the result
-@@ -4464,6 +6230,50 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4464,6 +6237,50 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
                                                                                                const VkAllocationCallbacks* pAllocator,
                                                                                                VkPipeline* pPipelines);
  
@@ -24600,7 +24600,7 @@ index 359f8a2b..48996e7c 100644
  void MVKDevice::destroyPipeline(MVKPipeline* mvkPL,
                                  const VkAllocationCallbacks* pAllocator) {
  	if (mvkPL) { mvkPL->destroy(); }
-@@ -4567,16 +6377,86 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4567,16 +6384,86 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  
  MVKDeviceMemory* MVKDevice::allocateMemory(const VkMemoryAllocateInfo* pAllocateInfo,
  										   const VkAllocationCallbacks* pAllocator) {
@@ -24689,7 +24689,7 @@ index 359f8a2b..48996e7c 100644
  VkResult MVKDevice::createPrivateDataSlot(const VkPrivateDataSlotCreateInfoEXT* pCreateInfo,
  										  const VkAllocationCallbacks* pAllocator,
  										  VkPrivateDataSlot* pPrivateDataSlot) {
-@@ -4629,6 +6509,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4629,6 +6516,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	_resources.push_back(mvkBuff);
  	if (mvkIsAnyFlagEnabled(mvkBuff->getUsage(), VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT)) {
  		_gpuAddressableBuffers.push_back(mvkBuff);
@@ -24698,7 +24698,7 @@ index 359f8a2b..48996e7c 100644
  	}
  	return mvkBuff;
  }
-@@ -4640,14 +6522,694 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4640,14 +6529,694 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	mvkRemoveFirstOccurance(_resources, mvkBuff);
  	if (mvkIsAnyFlagEnabled(mvkBuff->getUsage(), VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT)) {
  		mvkRemoveFirstOccurance(_gpuAddressableBuffers, mvkBuff);
@@ -24762,9 +24762,7 @@ index 359f8a2b..48996e7c 100644
 +}
 +
 +void MVKDevice::retainGPUAddressableAccelerationStructures(MVKSmallVector<MVKAccelerationStructure*, 16>& accelerationStructures) {
- 	lock_guard<mutex> lock(_rezLock);
--	for (auto& buff : _gpuAddressableBuffers) {
--		resources.add(buff->getMTLBuffer(), stage, true);
++	lock_guard<mutex> lock(_rezLock);
 +	accelerationStructures.reserve(_gpuAddressableAccelerationStructures.size());
 +	for (auto* accelerationStructure : _gpuAddressableAccelerationStructures) {
 +		accelerationStructure->retain();
@@ -25338,7 +25336,9 @@ index 359f8a2b..48996e7c 100644
 +}
 +
 +MVKBuffer* MVKDevice::getBufferAtAddress(VkDeviceAddress address, VkDeviceSize& offset, VkDeviceSize requiredSize) {
-+	lock_guard<mutex> lock(_rezLock);
+ 	lock_guard<mutex> lock(_rezLock);
+-	for (auto& buff : _gpuAddressableBuffers) {
+-		resources.add(buff->getMTLBuffer(), stage, true);
 +	for (;;) {
 +		if (_gpuAddressableBufferIndexDirty) {
 +			_gpuAddressableBufferIndex.clear();
@@ -25396,7 +25396,7 @@ index 359f8a2b..48996e7c 100644
  	}
  }
  
-@@ -4696,6 +7258,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4696,6 +7265,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  								   MVKCommandUse cmdUse) {
  	if (!mvkIsAnyFlagEnabled(barrier.dstStageMask, VK_PIPELINE_STAGE_HOST_BIT) ||
  		!mvkIsAnyFlagEnabled(barrier.dstAccessMask, VK_ACCESS_HOST_READ_BIT) ) { return; }
@@ -25405,7 +25405,7 @@ index 359f8a2b..48996e7c 100644
  	lock_guard<mutex> lock(_rezLock);
  	for (auto& rez : _resources) {
  		rez->applyMemoryBarrier(barrier, cmdEncoder, cmdUse);
-@@ -4841,6 +7405,7 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4841,6 +7412,7 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		}
  		if (mvkBlitEnc.mtlBlitEncoder) { [mvkBlitEnc.mtlBlitEncoder endEncoding]; }
  		if (mvkBlitEnc.mtlCmdBuffer) {
@@ -25413,7 +25413,7 @@ index 359f8a2b..48996e7c 100644
  			[mvkBlitEnc.mtlCmdBuffer commit];
  			[mvkBlitEnc.mtlCmdBuffer waitUntilCompleted];
  		}
-@@ -4869,14 +7434,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4869,14 +7441,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	if ( !viewMask ) { return 0; }
  	assert(passIdx < getMultiviewMetalPassCount(viewMask));
  	uint32_t mask = viewMask;
@@ -25432,7 +25432,7 @@ index 359f8a2b..48996e7c 100644
  	} else {
  		for (uint32_t i = 0; i <= passIdx; ++i) {
  			mask = mvkGetNextViewMaskGroup(mask, &startView, nullptr);
-@@ -4906,6 +7468,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4906,6 +7475,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	return ((_physicalDevice->_metalFeatures.maxPerStageBufferCount - 1) - binding);
  }
  
@@ -25441,7 +25441,7 @@ index 359f8a2b..48996e7c 100644
  VkDeviceSize MVKDevice::getVkFormatTexelBufferAlignment(VkFormat format, MVKBaseObject* mvkObj) {
  	VkDeviceSize deviceAlignment = 0;
  	id<MTLDevice> mtlDev = _physicalDevice->_mtlDevice;
-@@ -4917,11 +7481,58 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4917,11 +7488,58 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		// typically have stricter alignment requirements due to it being a 2-component format.
  		mtlPixFmt = mvkPixFmts->getChromaSubsamplingPlaneMTLPixelFormat(format, 1);
  	}
@@ -25501,7 +25501,7 @@ index 359f8a2b..48996e7c 100644
  MVKVisibilityBuffer MVKDevice::getVisibilityBuffer() {
  	std::lock_guard<std::mutex> guard(_vizLock);
  	if (_visibilityBuffers.empty())
-@@ -4967,6 +7578,293 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4967,6 +7585,293 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	return _dummyBlitMTLBuffer;
  }
  
@@ -25795,7 +25795,7 @@ index 359f8a2b..48996e7c 100644
  MTLCompileOptions* MVKDevice::getMTLCompileOptions(uint32_t fpFastMathFlags,
  												   bool preserveInvariance) {
  	MTLCompileOptions* mtlCompOpt = [MTLCompileOptions new];
-@@ -4988,15 +7886,19 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -4988,15 +7893,19 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	// TODO: Some MSL functions have different behavour than Vulkan and could probably been overwritten
  	// during shader compilation. For example, MSL fract() doesn't handle Inf->NaN like Vulkan.
  	if ([mtlCompOpt respondsToSelector: @selector(mathMode)]) {
@@ -25824,7 +25824,7 @@ index 359f8a2b..48996e7c 100644
  		}
  		mtlCompOpt.mathMode = mtlMathMode;
  		mtlCompOpt.mathFloatingPointFunctions = mtlFPFuncs;
-@@ -5006,24 +7908,64 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5006,24 +7915,64 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		mtlCompOpt.fastMathEnabled = mvkAreAllFlagsEnabled(fpFastMathFlags, mvk::kSPIRVFPFastMathModesSupported);
  	}
  
@@ -25900,7 +25900,7 @@ index 359f8a2b..48996e7c 100644
  }
  
  void MVKDevice::startAutoGPUCapture(MVKConfigAutoGPUCaptureScope autoGPUCaptureScope, id mtlCaptureObject) {
-@@ -5185,6 +8127,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5185,6 +8134,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  
  	initPhysicalDevice(physicalDevice, pCreateInfo);
  	initPerformanceTracking();
@@ -25912,7 +25912,7 @@ index 359f8a2b..48996e7c 100644
  	enableExtensions(pCreateInfo);
  	enableFeatures(pCreateInfo);
  	initQueues(pCreateInfo);
-@@ -5252,10 +8199,697 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5252,10 +8206,697 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		}
  	}
  
@@ -26610,7 +26610,7 @@ index 359f8a2b..48996e7c 100644
  // Perf stats that last the duration of the app process.
  static MVKPerformanceStatistics _processPerformanceStats = {};
  
-@@ -5267,7 +8901,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5267,7 +8908,11 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  void MVKDevice::initConfiguration() {
  	bool needsLiveTrackingForCopy = _physicalDevice->_isUsingMetalArgumentBuffers && _physicalDevice->_metalFeatures.needsArgumentBufferEncoders;
  	bool needsLiveTrackingForEncode = !hasResidencySet() && (getMVKConfig().liveCheckAllResources || _enabledDescriptorIndexingFeatures.descriptorBindingPartiallyBound);
@@ -26623,7 +26623,7 @@ index 359f8a2b..48996e7c 100644
  }
  
  void MVKDevice::initPhysicalDevice(MVKPhysicalDevice* physicalDevice, const VkDeviceCreateInfo* pCreateInfo) {
-@@ -5342,23 +8980,31 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5342,23 +8987,31 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  
  	_physicalDevice->getFeatures(&pdFeats2);
  
@@ -26663,7 +26663,7 @@ index 359f8a2b..48996e7c 100644
  				break;
  			}
  
-@@ -5548,7 +9194,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5548,7 +9201,9 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  		auto& queues = _queuesByQueueFamilyIndex[qfIdx];
  		uint32_t qCnt = min(pQFInfo->queueCount, qfProps.queueCount);
  		for (uint32_t qIdx = 0; qIdx < qCnt; qIdx++) {
@@ -26674,7 +26674,7 @@ index 359f8a2b..48996e7c 100644
  		}
  	}
  }
-@@ -5575,7 +9223,108 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5575,7 +9230,108 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	}
  }
  
@@ -26783,7 +26783,7 @@ index 359f8a2b..48996e7c 100644
  	if (_isPerformanceTracking) {
  		auto perfLogStyle = getMVKConfig().activityPerformanceLoggingStyle;
  		if (perfLogStyle == MVK_CONFIG_ACTIVITY_PERFORMANCE_LOGGING_STYLE_DEVICE_LIFETIME) {
-@@ -5591,16 +9340,40 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+@@ -5591,16 +9347,40 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
  	for (auto& queues : _queuesByQueueFamilyIndex) {
  		mvkDestroyContainerContents(queues);
  	}
@@ -26825,10 +26825,10 @@ index 359f8a2b..48996e7c 100644
  	stopAutoGPUCapture(MVK_CONFIG_AUTO_GPU_CAPTURE_SCOPE_DEVICE);
  
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDeviceFeatureStructs.def b/MoltenVK/MoltenVK/GPUObjects/MVKDeviceFeatureStructs.def
-index 9342deb9..55f16769 100644
+index 9342deb9..35c2a218 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKDeviceFeatureStructs.def
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKDeviceFeatureStructs.def
-@@ -80,38 +80,94 @@ MVK_DEVICE_FEATURE(VariablePointer,                       VARIABLE_POINTER,
+@@ -80,38 +80,95 @@ MVK_DEVICE_FEATURE(VariablePointer,                       VARIABLE_POINTER,
  MVK_DEVICE_FEATURE(VertexAttributeDivisor,                VERTEX_ATTRIBUTE_DIVISOR,                    2)
  MVK_DEVICE_FEATURE(VulkanMemoryModel,                     VULKAN_MEMORY_MODEL,                         3)
  MVK_DEVICE_FEATURE(ZeroInitializeWorkgroupMemory,         ZERO_INITIALIZE_WORKGROUP_MEMORY,            1)
@@ -26884,6 +26884,7 @@ index 9342deb9..55f16769 100644
 +MVK_DEVICE_FEATURE_EXTN(WorkgroupMemoryExplicitLayout,    WORKGROUP_MEMORY_EXPLICIT_LAYOUT,     KHR,   4)
  MVK_DEVICE_FEATURE_EXTN(SwapchainMaintenance1,            SWAPCHAIN_MAINTENANCE_1,              KHR,   1)
 +MVK_DEVICE_FEATURE_EXTN(UnifiedImageLayouts,              UNIFIED_IMAGE_LAYOUTS,                KHR,   2)
++MVK_DEVICE_FEATURE_EXTN(VideoDecodeVP9,                   VIDEO_DECODE_VP9,                     KHR,   1)
 +MVK_DEVICE_FEATURE_EXTN(VideoMaintenance1,                VIDEO_MAINTENANCE_1,                  KHR,   1)
 +MVK_DEVICE_FEATURE_EXTN(VideoMaintenance2,                VIDEO_MAINTENANCE_2,                  KHR,   1)
 +MVK_DEVICE_FEATURE_EXTN(AttachmentFeedbackLoopDynamicState, ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE, EXT, 1)
@@ -43669,10 +43670,10 @@ index b15e6b8a..bd1c7f17 100644
 -
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKVideo.h b/MoltenVK/MoltenVK/GPUObjects/MVKVideo.h
 new file mode 100644
-index 00000000..2746c3d3
+index 00000000..15b234cd
 --- /dev/null
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKVideo.h
-@@ -0,0 +1,367 @@
+@@ -0,0 +1,402 @@
 +/*
 + * MVKVideo.h
 + *
@@ -43706,8 +43707,8 @@ index 00000000..2746c3d3
 +
 +// Vulkan Video. MVKVideoEncode.h has the encoder.
 +//
-+// Decoding (VK_KHR_video_queue, VK_KHR_video_decode_queue, VK_KHR_video_decode_h264, _h265 and _av1) through
-+// VideoToolbox. A decode is CPU work in the middle of the queue's GPU work: the Metal command buffer signals an event,
++// Decoding (VK_KHR_video_queue, VK_KHR_video_decode_queue, VK_KHR_video_decode_h264, _h265, _av1 and _vp9)
++// through VideoToolbox. A decode is CPU work in the middle of the queue's GPU work: the Metal command buffer signals an event,
 +// then waits for a second value of it. The signal wakes a listener that hands the slices to a VTDecompressionSession,
 +// which keeps its own decoded picture buffer, then blits the picture into the Vulkan image and signals the second value.
 +// VideoToolbox decodes in decode order, as Vulkan does; the app's DPB images receive a copy of each picture they set up.
@@ -43733,6 +43734,9 @@ index 00000000..2746c3d3
 +
 +/** Whether VideoToolbox decodes AV1 in hardware, as Apple GPUs do from the M3 and A17 on. */
 +bool mvkCanDecodeAV1();
++
++/** Whether VideoToolbox decodes VP9 in hardware. */
++bool mvkCanDecodeVP9();
 +
 +/** The codecs that can be decoded. */
 +VkVideoCodecOperationFlagsKHR mvkGetVideoDecodeCodecs();
@@ -43766,12 +43770,14 @@ index 00000000..2746c3d3
 +
 +/**
 + * The parameter sets a picture reads, as NAL units without start codes: H.265's VPS, then the SPS and PPSs.
-+ * For AV1 there is one, which is the sequence header OBU.
++ * For AV1 there is one, which is the sequence header OBU. For VP9 it's the VPCodecConfigurationRecord, made from the
++ * frame's own header.
 + */
 +struct MVKVideoParameterSets {
 +	std::vector<std::vector<uint8_t>> nalUnits;
 +	bool fullRange = false;
 +	MVKAV1SequenceHeader av1;
++	VkExtent2D vp9Extent = {};
 +};
 +
 +/** H.264 or H.265 parameter sets, kept as the NAL units VideoToolbox reads, or an AV1 sequence header. */
@@ -43890,6 +43896,33 @@ index 00000000..2746c3d3
 +	uint64_t frameCount = 0;
 +};
 +
++/** What the driver needs of a VP9 frame's uncompressed header. The frame itself goes to VideoToolbox as it is. */
++struct MVKVP9FrameHeader {
++	uint32_t profile = 0;
++	uint32_t bitDepth = 8;
++	bool fullRange = false;
++	bool isIntra = false;
++	uint8_t refreshFlags = 0;
++	VkExtent2D extent = {};
++};
++
++/** The sizes of the decoder's eight VP9 reference frames, which a frame can take its own size from. */
++class MVKVP9References {
++
++public:
++	/** Reads a frame's header. Returns false if it isn't one, or if it refers to a frame that wasn't decoded. */
++	bool readHeader(const uint8_t* bitstream, size_t size, MVKVP9FrameHeader& header) const;
++
++	/** Follows what the decoder does with a frame. */
++	void update(const MVKVP9FrameHeader& header);
++
++	void reset() { *this = {}; }
++
++protected:
++	VkExtent2D extents[STD_VIDEO_VP9_NUM_REF_FRAMES] = {};
++	bool fullRange = false;
++};
++
 +/** One decode: the picture's slices and parameter sets, and where the picture goes. */
 +struct MVKVideoDecodeJob {
 +	const uint8_t* bitstream = nullptr;			// In a temporary shared buffer the command buffer keeps alive.
@@ -43947,7 +43980,8 @@ index 00000000..2746c3d3
 +	void encodeWork(MVKCommandEncoder* cmdEncoder, void (^work)(id<MTLSharedEvent> event, uint64_t doneValue));
 +	void decode(const MVKVideoDecodeJob& job, id<MTLSharedEvent> event, uint64_t doneValue);
 +	void encode(const MVKVideoEncodeJob& job, id<MTLSharedEvent> event, uint64_t doneValue);
-+	bool prepareSession(const MVKVideoDecodeJob& job);
++	bool prepareSession(const MVKVideoParameterSets& parameterSets);
++	bool prepareVP9Frame(const uint8_t* frame, size_t size);
 +	void releaseSession();
 +
 +	VkResult _configurationResult = VK_SUCCESS;
@@ -43964,6 +43998,8 @@ index 00000000..2746c3d3
 +	CMFormatDescriptionRef _formatDesc = nullptr;
 +	MVKVideoParameterSets _parameterSets;
 +	MVKAV1References _av1References;
++	MVKVP9References _vp9References;
++	bool _vp9IsLost = false;			// Until the next key frame
 +	CVImageBufferRef _decoded = nullptr;
 +};
 +
@@ -44042,10 +44078,10 @@ index 00000000..2746c3d3
 +};
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKVideo.mm b/MoltenVK/MoltenVK/GPUObjects/MVKVideo.mm
 new file mode 100644
-index 00000000..0ed45ce8
+index 00000000..1c3c8ffd
 --- /dev/null
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKVideo.mm
-@@ -0,0 +1,2072 @@
+@@ -0,0 +1,2252 @@
 +/*
 + * MVKVideo.mm
 + *
@@ -44097,14 +44133,30 @@ index 00000000..0ed45ce8
 +	VK_STD_VULKAN_VIDEO_CODEC_AV1_DECODE_EXTENSION_NAME, VK_STD_VULKAN_VIDEO_CODEC_AV1_DECODE_SPEC_VERSION
 +};
 +
++static const VkExtensionProperties kMVKVP9DecodeStdVersion = {
++	VK_STD_VULKAN_VIDEO_CODEC_VP9_DECODE_EXTENSION_NAME, VK_STD_VULKAN_VIDEO_CODEC_VP9_DECODE_SPEC_VERSION
++};
++
 +bool mvkCanDecodeAV1() {
 +	static const bool canDecode = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1);
 +	return canDecode;
 +}
 +
++// The decoder comes with the system, but has to be asked for.
++bool mvkCanDecodeVP9() {
++	static const bool canDecode = [] {
++#if MVK_MACOS
++		if (@available(macOS 11.0, *)) { VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9); }
++#endif
++		return bool(VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9));
++	}();
++	return canDecode;
++}
++
 +VkVideoCodecOperationFlagsKHR mvkGetVideoDecodeCodecs() {
 +	return (VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR | VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR |
-+			(mvkCanDecodeAV1() ? VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR : 0));
++			(mvkCanDecodeAV1() ? VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR : 0) |
++			(mvkCanDecodeVP9() ? VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR : 0));
 +}
 +
 +static const VkExtensionProperties kMVKH264EncodeStdVersion = {
@@ -44121,6 +44173,7 @@ index 00000000..0ed45ce8
 +	switch (codec) {
 +		case VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR:	return "H.265";
 +		case VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR:	return "AV1";
++		case VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR:	return "VP9";
 +		default:											return "H.264";
 +	}
 +}
@@ -44129,6 +44182,7 @@ index 00000000..0ed45ce8
 +	switch (codec) {
 +		case VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR:	return kMVKH265DecodeStdVersion;
 +		case VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR:	return kMVKAV1DecodeStdVersion;
++		case VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR:	return kMVKVP9DecodeStdVersion;
 +		case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR:	return kMVKH264EncodeStdVersion;
 +		case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR:	return kMVKH265EncodeStdVersion;
 +		default:											return kMVKH264DecodeStdVersion;
@@ -44141,6 +44195,10 @@ index 00000000..0ed45ce8
 +
 +static bool mvkIsAV1(const VkVideoProfileInfoKHR* pVideoProfile) {
 +	return pVideoProfile->videoCodecOperation == VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR;
++}
++
++static bool mvkIsVP9(const VkVideoProfileInfoKHR* pVideoProfile) {
++	return pVideoProfile->videoCodecOperation == VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR;
 +}
 +
 +static bool mvkIs10Bit(const VkVideoProfileInfoKHR* pVideoProfile) {
@@ -44184,11 +44242,30 @@ index 00000000..0ed45ce8
 +	return VK_SUCCESS;
 +}
 +
++// 4:2:0 VP9: profile 0, in 8 bits, and profile 2, in 10.
++static VkResult mvkValidateVP9Profile(const VkVideoProfileInfoKHR* pVideoProfile) {
++	if ( !mvkCanDecodeVP9() ) { return VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR; }
++	const VkVideoDecodeVP9ProfileInfoKHR* vp9Profile = nullptr;
++	for (const auto* next = (const VkBaseInStructure*)pVideoProfile->pNext; next; next = next->pNext) {
++		if (next->sType == VK_STRUCTURE_TYPE_VIDEO_DECODE_VP9_PROFILE_INFO_KHR) { vp9Profile = (const VkVideoDecodeVP9ProfileInfoKHR*)next; }
++	}
++	if ( !vp9Profile ) { return VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR; }
++	bool isProfile2 = vp9Profile->stdProfile == STD_VIDEO_VP9_PROFILE_2;
++	if (vp9Profile->stdProfile != STD_VIDEO_VP9_PROFILE_0 && !isProfile2) { return VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR; }
++	if (pVideoProfile->chromaSubsampling != VK_VIDEO_CHROMA_SUBSAMPLING_420_BIT_KHR ||
++		pVideoProfile->lumaBitDepth != pVideoProfile->chromaBitDepth ||
++		pVideoProfile->lumaBitDepth != (isProfile2 ? VK_VIDEO_COMPONENT_BIT_DEPTH_10_BIT_KHR : VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR)) {
++		return VK_ERROR_VIDEO_PROFILE_FORMAT_NOT_SUPPORTED_KHR;
++	}
++	return VK_SUCCESS;
++}
++
 +// VideoToolbox decodes 8-bit 4:2:0 progressive H.264: Constrained Baseline, Main and High.
 +VkResult mvkValidateVideoProfile(const VkVideoProfileInfoKHR* pVideoProfile) {
 +	if (pVideoProfile && mvkIsVideoEncode(pVideoProfile->videoCodecOperation)) { return mvkValidateVideoEncodeProfile(pVideoProfile); }
 +	if (pVideoProfile && mvkIsH265(pVideoProfile)) { return mvkValidateH265Profile(pVideoProfile); }
 +	if (pVideoProfile && mvkIsAV1(pVideoProfile)) { return mvkValidateAV1Profile(pVideoProfile); }
++	if (pVideoProfile && mvkIsVP9(pVideoProfile)) { return mvkValidateVP9Profile(pVideoProfile); }
 +	if ( !pVideoProfile || pVideoProfile->videoCodecOperation != VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR ) {
 +		return VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR;
 +	}
@@ -44226,10 +44303,16 @@ index 00000000..0ed45ce8
 +	pCapabilities->minBitstreamBufferSizeAlignment = 1;
 +	pCapabilities->pictureAccessGranularity = { 16, 16 };
 +	pCapabilities->minCodedExtent = { 16, 16 };
-+	const bool isH264 = !mvkIsH265(pVideoProfile) && !mvkIsAV1(pVideoProfile);
++	const bool isVP9 = mvkIsVP9(pVideoProfile);
++	const bool isH264 = !mvkIsH265(pVideoProfile) && !mvkIsAV1(pVideoProfile) && !isVP9;
 +	pCapabilities->maxCodedExtent = !isH264 ? VkExtent2D{ 8192, 4320 } : VkExtent2D{ 4096, 4096 };
 +	pCapabilities->maxDpbSlots = isH264 ? 17 : 16;
 +	pCapabilities->maxActiveReferencePictures = mvkIsAV1(pVideoProfile) ? VK_MAX_VIDEO_AV1_REFERENCES_PER_FRAME_KHR : 16;
++	if (isVP9) {
++		pCapabilities->minCodedExtent = { 64, 64 };			// VideoToolbox takes none smaller.
++		pCapabilities->maxCodedExtent = { 8192, 4352 };
++		pCapabilities->maxActiveReferencePictures = VK_MAX_VIDEO_VP9_REFERENCES_PER_FRAME_KHR;
++	}
 +	pCapabilities->stdHeaderVersion = mvkVideoStdVersion(pVideoProfile->videoCodecOperation);
 +	if (mvkIsVideoEncode(pVideoProfile->videoCodecOperation)) {
 +		mvkGetVideoEncodeCapabilities(pVideoProfile, pCapabilities);
@@ -44252,6 +44335,9 @@ index 00000000..0ed45ce8
 +				break;
 +			case VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_CAPABILITIES_KHR:
 +				((VkVideoDecodeAV1CapabilitiesKHR*)next)->maxLevel = STD_VIDEO_AV1_LEVEL_6_0;
++				break;
++			case VK_STRUCTURE_TYPE_VIDEO_DECODE_VP9_CAPABILITIES_KHR:
++				((VkVideoDecodeVP9CapabilitiesKHR*)next)->maxLevel = STD_VIDEO_VP9_LEVEL_6_0;
 +				break;
 +			default:
 +				break;
@@ -45466,6 +45552,94 @@ index 00000000..0ed45ce8
 +
 +
 +#pragma mark -
++#pragma mark VP9 frame headers
++
++namespace {
++	class MVKVP9BitReader {
++	public:
++		MVKVP9BitReader(const uint8_t* bytes, size_t size) : _bytes(bytes), _bitCount(size * 8) {}
++		uint32_t bits(uint32_t count) {
++			uint32_t value = 0;
++			for (; count; count--, _pos++) {
++				value = (value << 1) | (_pos < _bitCount ? (_bytes[_pos >> 3] >> (7 - (_pos & 7))) & 1 : 0);
++			}
++			return value;
++		}
++		bool bit() { return bits(1); }
++		bool isPastEnd() const { return _pos > _bitCount; }
++	private:
++		const uint8_t* _bytes;
++		size_t _bitCount;
++		size_t _pos = 0;
++	};
++}
++
++bool MVKVP9References::readHeader(const uint8_t* bitstream, size_t size, MVKVP9FrameHeader& header) const {
++	MVKVP9BitReader r(bitstream, size);
++	if (r.bits(2) != 2) { return false; }							// frame_marker
++	header.profile = r.bits(1);
++	header.profile |= r.bits(1) << 1;
++	if (header.profile & 1) { return false; }						// Other than 4:2:0
++	if (r.bit()) { return false; }									// show_existing_frame: there's nothing to decode.
++	const bool isKey = !r.bit();
++	const bool isShown = r.bit();
++	const bool errorResilient = r.bit();
++	const bool isIntraOnly = !isKey && !isShown && r.bit();
++	if ( !isKey && !errorResilient ) { r.bits(2); }					// reset_frame_context
++	header.isIntra = isKey || isIntraOnly;
++	header.bitDepth = header.profile ? 10 : 8;
++	header.fullRange = fullRange;
++	auto readSize = [&]() {
++		header.extent.width = r.bits(16) + 1;
++		header.extent.height = r.bits(16) + 1;
++	};
++	if (header.isIntra) {
++		if (r.bits(24) != 0x498342) { return false; }				// frame_sync_code
++		if (isKey || header.profile) {
++			if (header.profile && r.bit()) { return false; }		// 12 bits
++			if (r.bits(3) == STD_VIDEO_VP9_COLOR_SPACE_RGB) { return false; }
++			header.fullRange = r.bit();
++		}
++		header.refreshFlags = isKey ? 0xFF : r.bits(8);
++		readSize();
++	} else {
++		header.refreshFlags = r.bits(8);
++		VkExtent2D refs[STD_VIDEO_VP9_REFS_PER_FRAME];
++		for (auto& ref : refs) {
++			ref = extents[r.bits(3)];
++			r.bit();												// ref_frame_sign_bias
++			if ( !ref.width ) { return false; }
++		}
++		bool hasSize = false;
++		for (auto& ref : refs) {
++			if ((hasSize = r.bit())) { header.extent = ref; break; }
++		}
++		if ( !hasSize ) { readSize(); }
++	}
++	return !r.isPastEnd();
++}
++
++void MVKVP9References::update(const MVKVP9FrameHeader& header) {
++	fullRange = header.fullRange;
++	for (uint32_t i = 0; i < STD_VIDEO_VP9_NUM_REF_FRAMES; i++) {
++		if (header.refreshFlags & (1u << i)) { extents[i] = header.extent; }
++	}
++}
++
++// The VPCodecConfigurationRecord of a format description ("vpcC"), with its version and flags.
++static vector<uint8_t> mvkVP9ConfigurationRecord(const MVKVP9FrameHeader& header) {
++	return {
++		1, 0, 0, 0,
++		uint8_t(header.profile),
++		60,																// level
++		uint8_t((header.bitDepth << 4) | (1 << 1) | header.fullRange),	// 4:2:0, with the chroma samples beside the luma's
++		2, 2, 2,														// Unspecified colors
++		0, 0															// No initialization data
++	};
++}
++
++
++#pragma mark -
 +#pragma mark MVKVideoSessionParameters
 +
 +MVKVideoSessionParameters::MVKVideoSessionParameters(MVKDevice* device, const VkVideoSessionParametersCreateInfoKHR* pCreateInfo)
@@ -45712,31 +45886,40 @@ index 00000000..0ed45ce8
 +	}
 +	_parameterSets = {};
 +	_av1References.reset();
++	_vp9References.reset();
 +}
 +
 +// Keeps the decompression session if it can read the picture's parameter sets: a new SPS starts a new session.
-+bool MVKVideoSession::prepareSession(const MVKVideoDecodeJob& job) {
-+	if (job.parameterSets.nalUnits.empty()) { return false; }
-+	bool sameRange = job.parameterSets.fullRange == _parameterSets.fullRange;
-+	if (_vtSession && sameRange && job.parameterSets.nalUnits == _parameterSets.nalUnits) { return true; }
++bool MVKVideoSession::prepareSession(const MVKVideoParameterSets& parameterSets) {
++	if (parameterSets.nalUnits.empty()) { return false; }
++	bool sameRange = parameterSets.fullRange == _parameterSets.fullRange;
++	bool sameExtent = mvkVkExtent2DsAreEqual(parameterSets.vp9Extent, _parameterSets.vp9Extent);
++	if (_vtSession && sameRange && sameExtent && parameterSets.nalUnits == _parameterSets.nalUnits) { return true; }
 +
 +	MVKSmallVector<const uint8_t*, 4> pointers;
 +	MVKSmallVector<size_t, 4> sizes;
-+	for (auto& nal : job.parameterSets.nalUnits) {
++	for (auto& nal : parameterSets.nalUnits) {
 +		pointers.push_back(nal.data());
 +		sizes.push_back(nal.size());
 +	}
 +	CMFormatDescriptionRef formatDesc = nullptr;
 +	OSStatus status;
 +	if (_codec == VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR) {
-+		const auto& seq = job.parameterSets.av1;
-+		vector<uint8_t> record = mvkAV1ConfigurationRecord(seq, job.parameterSets.nalUnits[0]);
++		const auto& seq = parameterSets.av1;
++		vector<uint8_t> record = mvkAV1ConfigurationRecord(seq, parameterSets.nalUnits[0]);
 +		NSDictionary* extensions = @{
 +			(id)kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: @{ @"av1C": [NSData dataWithBytes: record.data() length: record.size()] },
 +			(id)kCMFormatDescriptionExtension_FullRangeVideo: @(bool(seq.color.flags.color_range)),
 +		};
 +		status = CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_AV1, int32_t(seq.header.max_frame_width_minus_1) + 1,
 +												int32_t(seq.header.max_frame_height_minus_1) + 1, (CFDictionaryRef)extensions, &formatDesc);
++	} else if (_codec == VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR) {
++		NSDictionary* extensions = @{
++			(id)kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: @{ @"vpcC": [NSData dataWithBytes: pointers[0] length: sizes[0]] },
++			(id)kCMFormatDescriptionExtension_FullRangeVideo: @(parameterSets.fullRange),
++		};
++		status = CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_VP9, int32_t(parameterSets.vp9Extent.width),
++												int32_t(parameterSets.vp9Extent.height), (CFDictionaryRef)extensions, &formatDesc);
 +	} else if (_codec == VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR) {
 +		status = CMVideoFormatDescriptionCreateFromHEVCParameterSets(kCFAllocatorDefault, pointers.size(), pointers.data(),
 +																	 sizes.data(), 4, nullptr, &formatDesc);
@@ -45751,15 +45934,15 @@ index 00000000..0ed45ce8
 +	if (_vtSession && sameRange && VTDecompressionSessionCanAcceptFormatDescription(_vtSession, formatDesc)) {
 +		CFRelease(_formatDesc);
 +		_formatDesc = formatDesc;
-+		_parameterSets = job.parameterSets;
++		_parameterSets = parameterSets;
 +		return true;
 +	}
 +
 +	releaseSession();
 +	_formatDesc = formatDesc;
 +	OSType pixelFormat = _is10Bit
-+		? (job.parameterSets.fullRange ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
-+		: (job.parameterSets.fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
++		? (parameterSets.fullRange ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
++		: (parameterSets.fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
 +	NSDictionary* attributes = @{
 +		(id)kCVPixelBufferPixelFormatTypeKey: @(pixelFormat),
 +		(id)kCVPixelBufferMetalCompatibilityKey: @YES,
@@ -45772,7 +45955,34 @@ index 00000000..0ed45ce8
 +		releaseSession();
 +		return false;
 +	}
-+	_parameterSets = job.parameterSets;
++	_parameterSets = parameterSets;
++	return true;
++}
++
++// A VP9 frame says all there is to know in its own header, and the reference frames it replaces are the decoder's own.
++bool MVKVideoSession::prepareVP9Frame(const uint8_t* frame, size_t size) {
++	MVKVP9FrameHeader header;
++	if ( !_vp9References.readHeader(frame, size, header) || (header.bitDepth == 10) != _is10Bit ) {
++		if ( !_vp9IsLost ) {
++			reportMessage(MVK_CONFIG_LOG_LEVEL_WARNING, "A VP9 picture isn't of the session's profile, or refers to pictures the session hasn't decoded.");
++		}
++		_vp9IsLost = true;
++		return false;
++	}
++	if ( !header.isIntra && !mvkVkExtent2DsAreEqual(header.extent, _parameterSets.vp9Extent) ) {
++		reportMessage(MVK_CONFIG_LOG_LEVEL_WARNING, "VideoToolbox can't change a VP9 stream's size, here to %ux%u, before the next key frame.",
++					  header.extent.width, header.extent.height);
++		releaseSession();
++		_vp9IsLost = true;
++		return false;
++	}
++	MVKVideoParameterSets parameterSets;
++	parameterSets.nalUnits.push_back(mvkVP9ConfigurationRecord(header));
++	parameterSets.fullRange = header.fullRange;
++	parameterSets.vp9Extent = header.extent;
++	if ( !prepareSession(parameterSets) ) { return false; }
++	_vp9References.update(header);
++	_vp9IsLost = false;
 +	return true;
 +}
 +
@@ -45814,12 +46024,16 @@ index 00000000..0ed45ce8
 +		CVImageBufferRef picture = nullptr;
 +		vector<uint8_t> sample;
 +		bool isReady;
-+		if (job.av1Picture) {
-+			isReady = prepareSession(job) && _av1References.writeFrame(job.parameterSets.av1, *job.av1Picture, job.setupSlot, job.extent,
++		if (_codec == VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR) {
++			size_t offset = job.sliceOffsets.empty() ? 0 : min<size_t>(job.sliceOffsets[0], job.bitstreamSize);
++			sample.assign(job.bitstream + offset, job.bitstream + job.bitstreamSize);
++			isReady = prepareVP9Frame(sample.data(), sample.size());
++		} else if (job.av1Picture) {
++			isReady = prepareSession(job.parameterSets) && _av1References.writeFrame(job.parameterSets.av1, *job.av1Picture, job.setupSlot, job.extent,
 +																	   job.bitstream, job.bitstreamSize, sample);
 +		} else {
 +			mvkAppendSlices(sample, job, _codec == VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR);
-+			isReady = !sample.empty() && prepareSession(job);
++			isReady = !sample.empty() && prepareSession(job.parameterSets);
 +		}
 +		if (isReady) {
 +			CMBlockBufferRef block = nullptr;
@@ -46028,6 +46242,8 @@ index 00000000..0ed45ce8
 +		} else if (next->sType == VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_PICTURE_INFO_KHR) {
 +			auto* av1Info = (const VkVideoDecodeAV1PictureInfoKHR*)next;
 +			if (av1Info->pStdPictureInfo) { _av1Picture = make_shared<const MVKAV1Picture>(*av1Info); }
++		} else if (next->sType == VK_STRUCTURE_TYPE_VIDEO_DECODE_VP9_PICTURE_INFO_KHR) {
++			_sliceOffsets.assign(1, ((const VkVideoDecodeVP9PictureInfoKHR*)next)->uncompressedHeaderOffset);
 +		} else if (next->sType == VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_INLINE_SESSION_PARAMETERS_INFO_KHR) {
 +			av1Inline = (const VkVideoDecodeAV1InlineSessionParametersInfoKHR*)next;
 +		} else if (next->sType == VK_STRUCTURE_TYPE_VIDEO_INLINE_QUERY_INFO_KHR) {
@@ -46072,7 +46288,7 @@ index 00000000..0ed45ce8
 +	MVKVideoDecodeJob job;
 +	if ( !_inlineParameterSets.nalUnits.empty() ) {
 +		job.parameterSets = _inlineParameterSets;
-+	} else {
++	} else if (_session->getCodec() != VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR) {		// VP9 has no session parameters.
 +		bool hasSets = false;
 +		if (_parameters) {
 +			switch (_session->getCodec()) {
@@ -47735,7 +47951,7 @@ index 57cf306c..2d3bc5aa 100644
       * Retrieves the MVKDispatchableVulkanAPIObject instance referenced by the dispatchable Vulkan handle.
  	 *
 diff --git a/MoltenVK/MoltenVK/Layers/MVKExtensions.def b/MoltenVK/MoltenVK/Layers/MVKExtensions.def
-index bb0935b1..4ba5d6b2 100644
+index bb0935b1..a15b41dd 100644
 --- a/MoltenVK/MoltenVK/Layers/MVKExtensions.def
 +++ b/MoltenVK/MoltenVK/Layers/MVKExtensions.def
 @@ -43,17 +43,24 @@
@@ -47815,7 +48031,7 @@ index bb0935b1..4ba5d6b2 100644
  MVK_EXTENSION(KHR_spirv_1_4,                            KHR_SPIRV_1_4,                            DEVICE,   10.11,  8.0,  1.0)
  MVK_EXTENSION(KHR_storage_buffer_storage_class,         KHR_STORAGE_BUFFER_STORAGE_CLASS,         DEVICE,   10.11,  8.0,  1.0)
  MVK_EXTENSION(KHR_surface,                              KHR_SURFACE,                              INSTANCE, 10.11,  8.0,  1.0)
-@@ -124,20 +145,46 @@ MVK_EXTENSION(KHR_swapchain_maintenance1,               KHR_SWAPCHAIN_MAINTENANC
+@@ -124,20 +145,47 @@ MVK_EXTENSION(KHR_swapchain_maintenance1,               KHR_SWAPCHAIN_MAINTENANC
  MVK_EXTENSION(KHR_swapchain_mutable_format,             KHR_SWAPCHAIN_MUTABLE_FORMAT,             DEVICE,   10.11,  8.0,  1.0)
  MVK_EXTENSION(KHR_synchronization2,                     KHR_SYNCHRONIZATION_2,                    DEVICE,   10.11,  8.0,  1.0)
  MVK_EXTENSION(KHR_timeline_semaphore,                   KHR_TIMELINE_SEMAPHORE,                   DEVICE,   10.11,  8.0,  1.0)
@@ -47826,6 +48042,7 @@ index bb0935b1..4ba5d6b2 100644
 +MVK_EXTENSION(KHR_video_decode_h264,                    KHR_VIDEO_DECODE_H264,                    DEVICE,   10.13, 11.0,  1.0)
 +MVK_EXTENSION(KHR_video_decode_h265,                    KHR_VIDEO_DECODE_H265,                    DEVICE,   10.13, 11.0,  1.0)
 +MVK_EXTENSION(KHR_video_decode_queue,                   KHR_VIDEO_DECODE_QUEUE,                   DEVICE,   10.13, 11.0,  1.0)
++MVK_EXTENSION(KHR_video_decode_vp9,                     KHR_VIDEO_DECODE_VP9,                     DEVICE,   11.0,  26.2,  1.0)
 +MVK_EXTENSION(KHR_video_encode_h264,                    KHR_VIDEO_ENCODE_H264,                    DEVICE,   13.0,  16.0,  1.0)
 +MVK_EXTENSION(KHR_video_encode_h265,                    KHR_VIDEO_ENCODE_H265,                    DEVICE,   13.0,  16.0,  1.0)
 +MVK_EXTENSION(KHR_video_encode_queue,                   KHR_VIDEO_ENCODE_QUEUE,                   DEVICE,   13.0,  16.0,  1.0)
@@ -47862,7 +48079,7 @@ index bb0935b1..4ba5d6b2 100644
  MVK_EXTENSION(EXT_extended_dynamic_state,               EXT_EXTENDED_DYNAMIC_STATE,               DEVICE,   10.11,  8.0,  1.0)
  MVK_EXTENSION(EXT_extended_dynamic_state2,              EXT_EXTENDED_DYNAMIC_STATE_2,             DEVICE,   10.11,  8.0,  1.0)
  MVK_EXTENSION(EXT_extended_dynamic_state3,              EXT_EXTENDED_DYNAMIC_STATE_3,             DEVICE,   10.11,  8.0,  1.0)
-@@ -146,41 +193,61 @@ MVK_EXTENSION(EXT_external_memory_metal,                EXT_EXTERNAL_MEMORY_META
+@@ -146,41 +194,61 @@ MVK_EXTENSION(EXT_external_memory_metal,                EXT_EXTERNAL_MEMORY_META
  MVK_EXTENSION(EXT_fragment_shader_interlock,            EXT_FRAGMENT_SHADER_INTERLOCK,            DEVICE,   10.13, 11.0,  1.0)
  MVK_EXTENSION(EXT_global_priority,                      EXT_GLOBAL_PRIORITY,                      DEVICE,   10.11,  8.0,  1.0)
  MVK_EXTENSION(EXT_global_priority_query,                EXT_GLOBAL_PRIORITY_QUERY,                DEVICE,   10.11,  8.0,  1.0)
@@ -47924,7 +48141,7 @@ index bb0935b1..4ba5d6b2 100644
  MVK_EXTENSION(EXT_shader_viewport_index_layer,          EXT_SHADER_VIEWPORT_INDEX_LAYER,          DEVICE,   10.11,  8.0,  1.0)
  MVK_EXTENSION(EXT_subgroup_size_control,                EXT_SUBGROUP_SIZE_CONTROL,                DEVICE,   10.14, 13.0,  1.0)
  MVK_EXTENSION(EXT_surface_maintenance1,                 EXT_SURFACE_MAINTENANCE_1,                INSTANCE, 10.11,  8.0,  1.0)
-@@ -189,20 +256,31 @@ MVK_EXTENSION(EXT_swapchain_maintenance1,               EXT_SWAPCHAIN_MAINTENANC
+@@ -189,20 +257,31 @@ MVK_EXTENSION(EXT_swapchain_maintenance1,               EXT_SWAPCHAIN_MAINTENANC
  MVK_EXTENSION(EXT_texel_buffer_alignment,               EXT_TEXEL_BUFFER_ALIGNMENT,               DEVICE,   10.13, 11.0,  1.0)
  MVK_EXTENSION(EXT_texture_compression_astc_hdr,         EXT_TEXTURE_COMPRESSION_ASTC_HDR,         DEVICE,   11.0,  13.0,  1.0)
  MVK_EXTENSION(EXT_tooling_info,                         EXT_TOOLING_INFO,                         DEVICE,   10.11,  8.0,  1.0)

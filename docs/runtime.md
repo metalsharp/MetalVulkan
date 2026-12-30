@@ -581,12 +581,16 @@ device's residency set, since a heap can name any of them.
 
 ### Video decoding
 
-`VK_KHR_video_queue`, `VK_KHR_video_decode_queue`, `VK_KHR_video_decode_h264`, `VK_KHR_video_decode_h265` and
-`VK_KHR_video_decode_av1` decode H.264, H.265 and AV1 with VideoToolbox, on the first queue family:
+`VK_KHR_video_queue`, `VK_KHR_video_decode_queue`, `VK_KHR_video_decode_h264`, `VK_KHR_video_decode_h265`,
+`VK_KHR_video_decode_av1` and `VK_KHR_video_decode_vp9` decode H.264, H.265, AV1 and VP9 with VideoToolbox, on the first
+queue family:
 
 - **H.264.** 8-bit 4:2:0 progressive streams, in the Baseline, Main and High profiles, up to 4096x4096 and level 5.2.
 - **H.265.** 4:2:0 streams in the Main (8-bit) and Main 10 (8 or 10-bit) profiles, up to 8192x4320 and level 6.0.
 - **AV1.** 4:2:0 streams of the Main profile in 8 or 10 bits, film grain included, on GPUs that decode it (M3 and later).
+- **VP9.** 4:2:0 streams of profile 0 (8-bit) and profile 2 (10-bit), from 64x64 up to 8192x4352 and level 6.0, where
+  macOS has its hardware decoder. A stream can change its size at a key frame. VideoToolbox has no way to change it
+  between key frames, as some video calls do: those pictures fail, with a warning, until the next key frame.
 - 8-bit pictures are `VK_FORMAT_G8_B8R8_2PLANE_420_UNORM` images, 10-bit ones
   `VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16`. Metal's multi-planar images have one layer, so the decoded
   picture buffer must be separate images (`VK_VIDEO_CAPABILITY_SEPARATE_REFERENCE_IMAGES_BIT_KHR`).
@@ -596,7 +600,6 @@ device's residency set, since a heap can name any of them.
   sets given with each picture instead of in a session parameters object.
 - Pictures are decoded whole. What a stream's cropping cuts off is there too, as Vulkan leaves cropping to the app.
 - Sessions and their parameters need no device memory. Queries say whether each picture was decoded.
-- VP9 isn't supported.
 
 ### Video encoding
 
