@@ -446,6 +446,20 @@ namespace dxvk {
   HRESULT D3D11SwapChain::PresentImage(
             UINT                      SyncInterval,
       const DXGI_PRESENT_PARAMETERS*  pPresentParameters) {
+    // Incremental presentation is only supported with flip model presentation
+    // on native, not 100% sure about the exact validation here.
+    // Checked before there is an image: one that is acquired and not presented
+    // is never given back, and later presents would wait for it.
+    bool incrementalPresent = UseIncrementalPresent(pPresentParameters);
+
+    bool sequential = m_desc.SwapEffect == DXGI_SWAP_EFFECT_SEQUENTIAL ||
+                      m_desc.SwapEffect == DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+
+    if (incrementalPresent && !sequential) {
+      Logger::err("D3D11: Incremental present only supported with sequential present modes.");
+      return DXGI_ERROR_INVALID_CALL;
+    }
+
     // Flush pending rendering commands before
     auto immediateContext = m_parent->GetContext();
     auto immediateContextLock = immediateContext->LockContext();
@@ -472,18 +486,6 @@ namespace dxvk {
 
     VkRect2D srcRect = ComputeSrcPresentRect();
     VkRect2D dstRect = ComputeDstPresentRect(dstSize, srcRect.extent);
-
-    // Incremental presentation is only supported with flip model presentation
-    // on native, not 100% sure about the exact validation here.
-    bool incrementalPresent = UseIncrementalPresent(pPresentParameters);
-
-    bool sequential = m_desc.SwapEffect == DXGI_SWAP_EFFECT_SEQUENTIAL ||
-                      m_desc.SwapEffect == DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-
-    if (incrementalPresent && !sequential) {
-      Logger::err("D3D11: Incremental present only supported with sequential present modes.");
-      return DXGI_ERROR_INVALID_CALL;
-    }
 
     DirtyRectList dirtyRects;
 
