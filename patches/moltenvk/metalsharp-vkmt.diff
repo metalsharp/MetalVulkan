@@ -47440,7 +47440,7 @@ new file mode 100644
 index 00000000..e1f9075d
 --- /dev/null
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKVideoEncode.mm
-@@ -0,0 +1,1169 @@
+@@ -0,0 +1,1174 @@
 +/*
 + * MVKVideoEncode.mm
 + *
@@ -47499,18 +47499,23 @@ index 00000000..e1f9075d
 +}
 +
 +bool mvkCanEncodeVideo() {
++	// Asks for VideoToolbox's list of encoders and opens no session: before its first low-latency session VideoToolbox
++	// has the signature of the whole app checked, which takes seconds in an app of gigabytes, and every instance asks this.
 +	static const bool canEncode = []() {
 +		if (@available(macOS 13.0, iOS 16.0, tvOS 16.0, *)) {
 +			@autoreleasepool {
-+				for (CMVideoCodecType codec : { kCMVideoCodecType_H264, kCMVideoCodecType_HEVC }) {
-+					VTCompressionSessionRef session = nullptr;
-+					OSStatus status = VTCompressionSessionCreate(kCFAllocatorDefault, 1280, 720, codec, mvkVideoEncoderSpecification(),
-+																 nullptr, nullptr, nullptr, nullptr, &session);
-+					if (status != noErr) { return false; }
-+					VTCompressionSessionInvalidate(session);
-+					CFRelease(session);
++				CFArrayRef encoders = nullptr;
++				if (VTCopyVideoEncoderList(nullptr, &encoders) != noErr || !encoders) { return false; }
++				bool hasH264 = false;
++				bool hasH265 = false;
++				for (NSDictionary* encoder in (NSArray*)encoders) {
++					if ( ![encoder[(id)kVTVideoEncoderList_IsHardwareAccelerated] boolValue] ) { continue; }
++					CMVideoCodecType codec = [encoder[(id)kVTVideoEncoderList_CodecType] unsignedIntValue];
++					hasH264 = hasH264 || codec == kCMVideoCodecType_H264;
++					hasH265 = hasH265 || codec == kCMVideoCodecType_HEVC;
 +				}
-+				return true;
++				CFRelease(encoders);
++				return hasH264 && hasH265;
 +			}
 +		}
 +		return false;
