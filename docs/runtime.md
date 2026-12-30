@@ -38,7 +38,9 @@ that DXGI shows an NVIDIA GPU: uncomment the `dxgi.customVendorId = 10de` lines 
 `[Game.exe]` section.
 
 Ray Reconstruction and Frame Generation need the game to ship `nvngx_dlssd.dll` and `nvngx_dlssg.dll`, as on Windows.
-Frame Generation needs macOS 27.
+Frame Generation needs macOS 27. It makes its frames of the game's frame without UI and the frame as presented, so all
+that the game draws over the first, and does to the scene behind a menu, is in the frames between too. Without a frame
+without UI it uses the frame as presented.
 
 Vulkan programs get Super Resolution and Ray Reconstruction with `METALSHARP_VULKAN_DLSS=1`, which is how RTX Remix
 (Vulkan on ARM64 and x86_64) uses them. Wine then loads the NGX core when the program makes its Vulkan instance, and

@@ -548,11 +548,14 @@ static NVNGX_RESULT EvaluateFrameGeneration(ID3D12GraphicsCommandList *list, ID3
   if (GetOr(params, "DLSSG.EnableInterp", 0u)) {
     VKD3D_METALFX_FRAME_INTERPOLATE_DESC desc = {};
     auto hudless = GetResource(params, "DLSSG.HUDLess");
-    desc.UI = GetResource(params, "DLSSG.UI");
-    // the frame without its UI, and the UI on top, where the game gives both; else the frame as presented, with the
-    // UI it has in it where the game gives that
-    desc.Color = hudless && desc.UI ? hudless : backbuffer;
-    desc.UIComposited = desc.Color == backbuffer;
+    // Color is the frame without its UI, where the game gives that, and UI the frame as presented, which MetalFX calls a
+    // composited UI: all that the presented frame has over the other is kept, not only DLSSG.UI's widgets. Unreal blurs
+    // and darkens the scene behind its menus after the frame without UI: made of that and DLSSG.UI, every other frame
+    // was sharp and bright, and menus flickered. DLSSG.UI itself isn't a composited UI: with the frame as presented,
+    // MetalFX takes all that it leaves transparent for black. Without a frame without UI, the frame as presented alone
+    desc.Color = hudless ? hudless : backbuffer;
+    desc.UI = hudless && hudless != backbuffer ? backbuffer : nullptr;
+    desc.UIComposited = desc.UI != nullptr;
     desc.Depth = GetResource(params, "DLSSG.Depth");
     desc.MotionVector = GetResource(params, "DLSSG.MVecs");
     desc.Output = GetResource(params, "DLSSG.OutputInterpolated");
