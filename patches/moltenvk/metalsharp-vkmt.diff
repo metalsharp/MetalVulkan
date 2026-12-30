@@ -6839,7 +6839,7 @@ index 5119f856..d9c91817 100644
  protected:
  	MVKCommandTypePool<MVKCommand>* getTypePool(MVKCommandPool* cmdPool) override;
 diff --git a/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.mm b/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.mm
-index 3e9fc79f..b93d351c 100644
+index 3e9fc79f..1f3cb208 100644
 --- a/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.mm
 +++ b/MoltenVK/MoltenVK/Commands/MVKCmdPipeline.mm
 @@ -22,9 +22,14 @@
@@ -6994,7 +6994,7 @@ index 3e9fc79f..b93d351c 100644
  			cmdEncoder->beginMetalRenderPass(kMVKCommandUseRestartSubpass);
  		}
  	}
-@@ -237,11 +328,443 @@
+@@ -237,11 +328,444 @@
  template class MVKCmdPipelineBarrier<32>;
  
  
@@ -7131,6 +7131,7 @@ index 3e9fc79f..b93d351c 100644
 +			interpolator.depthReversed = mvkIsAnyFlagEnabled(_info.flags, VK_METALFX_SCALE_DEPTH_REVERSED_BIT_MVK);
 +			interpolator.uiTextureComposited = ui && _interpolation.uiComposited;
 +			[interpolator encodeToCommandBuffer: mtlCmdBuff];
++			cmdEncoder->getDevice()->noteFrameGenerated();
 +			fxLock.unlock();
 +			[mtlCmdBuff addCompletedHandler: ^(id<MTLCommandBuffer> mcb) { [scaler release]; }];
 +
@@ -7438,7 +7439,7 @@ index 3e9fc79f..b93d351c 100644
  
  	cmdBuff->recordBindPipeline(this);
  
-@@ -256,10 +779,20 @@
+@@ -256,10 +780,20 @@
  	cmdEncoder->bindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, _pipeline);
  }
  
@@ -7459,7 +7460,7 @@ index 3e9fc79f..b93d351c 100644
  
  #pragma mark -
  #pragma mark MVKCmdBindComputePipeline
-@@ -268,6 +801,18 @@
+@@ -268,6 +802,18 @@
  	cmdEncoder->bindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, _pipeline);
  }
  
@@ -7478,7 +7479,7 @@ index 3e9fc79f..b93d351c 100644
  
  #pragma mark -
  #pragma mark MVKCmdBindDescriptorSetsStatic
-@@ -279,14 +824,16 @@
+@@ -279,14 +825,16 @@
  													   uint32_t firstSet,
  													   uint32_t setCount,
  													   const VkDescriptorSet* pDescriptorSets) {
@@ -7498,7 +7499,7 @@ index 3e9fc79f..b93d351c 100644
  	// Add the descriptor sets
  	_descriptorSets.clear();	// Clear for reuse
  	_descriptorSets.reserve(setCount);
-@@ -373,7 +920,7 @@
+@@ -373,7 +921,7 @@
  
  template <size_t N>
  void MVKCmdPushConstants<N>::encode(MVKCommandEncoder* cmdEncoder) {
@@ -7507,7 +7508,7 @@ index 3e9fc79f..b93d351c 100644
  }
  
  template class MVKCmdPushConstants<64>;
-@@ -381,60 +928,215 @@
+@@ -381,60 +929,215 @@
  template class MVKCmdPushConstants<512>;
  
  
@@ -7744,7 +7745,7 @@ index 3e9fc79f..b93d351c 100644
  		}
  	}
  
-@@ -442,7 +1144,11 @@
+@@ -442,7 +1145,11 @@
  }
  
  void MVKCmdPushDescriptorSet::encode(MVKCommandEncoder* cmdEncoder) {
@@ -7757,7 +7758,7 @@ index 3e9fc79f..b93d351c 100644
  }
  
  MVKCmdPushDescriptorSet::~MVKCmdPushDescriptorSet() {
-@@ -452,24 +1158,24 @@
+@@ -452,24 +1159,24 @@
  
  void MVKCmdPushDescriptorSet::clearDescriptorWrites() {
  	for (VkWriteDescriptorSet &descWrite : _descriptorWrites) {
@@ -7796,7 +7797,7 @@ index 3e9fc79f..b93d351c 100644
  }
  
  
-@@ -481,11 +1187,21 @@
+@@ -481,11 +1188,21 @@
  														 VkPipelineLayout layout,
  														 uint32_t set,
  														 const void* pData) {
@@ -7822,7 +7823,7 @@ index 3e9fc79f..b93d351c 100644
  
  	size_t oldSize = _dataSize;
  	_dataSize = _descUpdateTemplate->getSize();
-@@ -495,6 +1211,15 @@
+@@ -495,6 +1212,15 @@
  	}
  	if (_pData && pData) {
  		mvkCopy(_pData, pData, _dataSize);
@@ -7838,7 +7839,7 @@ index 3e9fc79f..b93d351c 100644
  	}
  
  	return VK_SUCCESS;
-@@ -505,6 +1230,8 @@
+@@ -505,6 +1231,8 @@
  }
  
  MVKCmdPushDescriptorSetWithTemplate::~MVKCmdPushDescriptorSetWithTemplate() {
@@ -21024,7 +21025,7 @@ index 3cdc6234..66db96b1 100644
  					break;
  			}
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
-index 534a414f..48d8032c 100644
+index 534a414f..5432d68f 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
 @@ -27,8 +27,19 @@
@@ -21730,7 +21731,7 @@ index 534a414f..48d8032c 100644
  	bool hasResidencySet() {
  #if MVK_XCODE_16
  		return _residencySet != nil;
-@@ -1050,12 +1505,50 @@ public:
+@@ -1050,12 +1505,54 @@ public:
  		return _barrierFences[stage][index];
  	}
  
@@ -21745,6 +21746,10 @@ index 534a414f..48d8032c 100644
 +
 +	/** MetalSharp: held from setting a kept scaler's textures until it is encoded, as command buffers share it. */
 +	std::mutex& getMetalFXEncodeLock() { return _metalFXEncodeLock; }
++
++	/** A frame was generated between two of the app's: presents are metered while that goes on (MVKSwapchain::getMeteredPresentTime()). */
++	void noteFrameGenerated() { _lastFrameGeneratedNS = mvkGetRuntimeNanoseconds(); }
++	bool isGeneratingFrames() { return mvkGetRuntimeNanoseconds() - _lastFrameGeneratedNS.load() < 500'000'000 && _lastFrameGeneratedNS.load(); }
 +
 +	/** MetalSharp: what the missing pixels of a scaler's color image are filled with (cmdMetalFXFillSparse). */
 +	struct MVKMetalFXFill {
@@ -21781,7 +21786,7 @@ index 534a414f..48d8032c 100644
  	MVKImage* addImage(MVKImage* mvkImg);
  	MVKImage* removeImage(MVKImage* mvkImg);
      void initPerformanceTracking();
-@@ -1076,6 +1569,8 @@ protected:
+@@ -1076,6 +1573,8 @@ protected:
  	void getDescriptorVariableDescriptorCountLayoutSupport(const VkDescriptorSetLayoutCreateInfo* pCreateInfo,
  														   VkDescriptorSetLayoutSupport* pSupport,
  														   VkDescriptorSetVariableDescriptorCountLayoutSupport* pVarDescSetCountSupport);
@@ -21790,7 +21795,7 @@ index 534a414f..48d8032c 100644
  	bool readGPUCapturePipe() { char dummy; return _capturePipeFileDesc >= 0 && read(_capturePipeFileDesc, &dummy, 1) > 0; };
  
  	MVKPhysicalDevice* _physicalDevice = nullptr;
-@@ -1093,11 +1588,45 @@ protected:
+@@ -1093,11 +1592,46 @@ protected:
  
  	id<MTLFence> _barrierFences[kMVKBarrierStageCount][kMVKBarrierFenceCount];
  
@@ -21804,6 +21809,7 @@ index 534a414f..48d8032c 100644
 +	std::unordered_map<uint64_t, MVKMetalFXScaler> _metalFXScalers;
 +	std::mutex _metalFXScalersLock;
 +	std::mutex _metalFXEncodeLock;
++	std::atomic<uint64_t> _lastFrameGeneratedNS{0};
 +	MVKSmallVector<VkDeviceFaultInfoKHR, 1> _deviceFaults;
 +	uint32_t _deviceFaultsDropped = 0;
 +	std::mutex _deviceFaultsLock;
@@ -21836,7 +21842,7 @@ index 534a414f..48d8032c 100644
  	MVKSmallVector<MVKPrivateDataSlot*> _privateDataSlots;
  	MVKSmallVector<bool> _privateDataSlotsAvailability;
  	MVKSmallVector<MVKSemaphoreImpl*> _awaitingSemaphores;
-@@ -1105,16 +1634,96 @@ protected:
+@@ -1105,16 +1639,96 @@ protected:
  	MVKSmallVector<MVKVisibilityBuffer> _visibilityBuffers;
  	MVKLiveResourceSet _liveResources;
  	std::mutex _rezLock;
@@ -21933,7 +21939,7 @@ index 534a414f..48d8032c 100644
  	int _capturePipeFileDesc = -1;
  	bool _isPerformanceTracking = false;
  	bool _isCurrentlyAutoGPUCapturing = false;
-@@ -1165,12 +1774,15 @@ public:
+@@ -1165,12 +1779,15 @@ public:
  
  	/** Device features available and enabled. */
  	const VkPhysicalDeviceFeatures& getEnabledFeatures() const { return _device->_enabledFeatures; }
@@ -21951,7 +21957,7 @@ index 534a414f..48d8032c 100644
  #include "MVKDeviceFeatureStructs.def"
  
  	/** Pointer to the Metal-specific features of the underlying physical device. */
-@@ -1217,6 +1829,31 @@ protected:
+@@ -1217,6 +1834,31 @@ protected:
  };
  
  
@@ -21983,7 +21989,7 @@ index 534a414f..48d8032c 100644
  #pragma mark -
  #pragma mark MVKBaseDeviceObject
  
-@@ -1275,6 +1912,62 @@ protected:
+@@ -1275,6 +1917,62 @@ protected:
  };
  
  
@@ -27978,7 +27984,7 @@ index 45ddd3a4..3e1af141 100644
  	bool _requiresConstExprSampler;
  };
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm b/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
-index 2b394922..7b5eadc6 100644
+index 2b394922..487c45fc 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
 @@ -55,8 +55,10 @@ static uint32_t mvkGetMTLTextureIOSurfaceID(id<MTLTexture> tex) {
@@ -28793,7 +28799,7 @@ index 2b394922..7b5eadc6 100644
  
  		addPresentedHandler(mtlDrwbl, presentInfo, signaler);
  
-@@ -1667,27 +2196,38 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1667,27 +2196,43 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		}
  		if (presentInfo.desiredPresentTime) {
  			[mtlDrwbl presentAtTime: (double)presentInfo.desiredPresentTime * 1.0e-9];
@@ -28801,7 +28807,13 @@ index 2b394922..7b5eadc6 100644
 +			double presentTime = _swapchain ? _swapchain->getMinimumDurationPresentTime(presentInfo.minimumPresentDuration) : 0;
 +			if (presentTime > 0) { [mtlDrwbl presentAtTime: presentTime]; } else { [mtlDrwbl present]; }
  		} else {
- 			[mtlDrwbl present];
+-			[mtlDrwbl present];
++			double presentTime = 0;
++			if ( !mtlDrwbl.layer.displaySyncEnabledMVK ) {		// Else the display paces them
++				lock_guard<mutex> lock(_detachmentLock);
++				if (_swapchain) { presentTime = _swapchain->getMeteredPresentTime(); }
++			}
++			if (presentTime > 0) { [mtlDrwbl presentAtTime: presentTime]; } else { [mtlDrwbl present]; }
  		}
  	}];
  
@@ -28839,7 +28851,7 @@ index 2b394922..7b5eadc6 100644
  	}];
  
  	signal(signaler.semaphore, signaler.semaphoreSignalToken, mtlCmdBuff);
-@@ -1706,7 +2246,10 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1706,7 +2251,10 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		// when an app uses a single semaphore or fence for more than one swapchain image.
  		// Because the semaphore or fence will be signaled by more than one image, it will
  		// get out of sync, and the final use of the image would not be signaled as a result.
@@ -28851,7 +28863,7 @@ index 2b394922..7b5eadc6 100644
  	} else {
  		// If this image is not yet available, extract and signal the first semaphore and fence.
  		MVKSwapchainSignaler signaler;
-@@ -1723,8 +2266,16 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1723,8 +2271,16 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  													   MVKSwapchainSignaler signaler) {
  	beginPresentation(presentInfo);
  
@@ -28868,7 +28880,7 @@ index 2b394922..7b5eadc6 100644
  		endPresentation(presentInfo, signaler, mtlDrwbl.presentedTime * 1.0e9);
  	}];
  #else
-@@ -1734,10 +2285,24 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1734,10 +2290,24 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  #endif
  }
  
@@ -28895,7 +28907,7 @@ index 2b394922..7b5eadc6 100644
  	_beginPresentTime = mvkGetRuntimeNanoseconds();
  	_presentationStartTime = getPerformanceTimestamp();
  }
-@@ -1750,14 +2315,31 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1750,14 +2320,31 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  	// which should be reasonably accurate (sub-ms) to the presentation time. The presentation
  	// time will not be available if the presentation did not actually happen, such as when
  	// running headless, or on a test harness that is not attached to the windowing system.
@@ -28928,7 +28940,7 @@ index 2b394922..7b5eadc6 100644
  	}
  
  	// Makes an image available for acquisition by the app.
-@@ -1769,6 +2351,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1769,6 +2356,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  // Releases the CAMetalDrawable underlying this image.
  void MVKPresentableSwapchainImage::releaseMetalDrawable() {
@@ -28937,7 +28949,7 @@ index 2b394922..7b5eadc6 100644
      [_mtlDrawable release];
  	_mtlDrawable = nil;
  }
-@@ -1781,6 +2365,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1781,6 +2370,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  	if ( !_availability.isAvailable ) {
  		signalAndUntrack(_preSignaler);
@@ -28945,7 +28957,7 @@ index 2b394922..7b5eadc6 100644
  		for (auto& sig : _availabilitySignalers) {
  			signalAndUntrack(sig);
  		}
-@@ -1811,6 +2396,21 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1811,6 +2401,21 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
  			_mtlTextureHeadless = [[getMTLDevice() newTextureWithDescriptor: mtlTexDesc] retain];	// retained
  		}
@@ -28967,7 +28979,7 @@ index 2b394922..7b5eadc6 100644
  	}
  }
  
-@@ -1819,6 +2419,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1819,6 +2424,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  	releaseMetalDrawable();
  	[_mtlTextureHeadless release];
  	_mtlTextureHeadless = nil;
@@ -28977,7 +28989,7 @@ index 2b394922..7b5eadc6 100644
  	MVKSwapchainImage::destroy();
  }
  
-@@ -1903,6 +2506,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1903,6 +2511,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  
              MVKAssert(baseMTLTexture, "Attempting to create an MTLTexture view from a nil base texture.");
              initializeMTLTexture(newMTLTextureFromBaseMTLTexture(baseMTLTexture)); // retained
@@ -28985,7 +28997,7 @@ index 2b394922..7b5eadc6 100644
          }
          return _mtlTexture;
      } else {
-@@ -1911,6 +2515,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1911,6 +2520,9 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  }
  
  bool MVKImageViewPlane::matchesMTLTextureViewBase(id<MTLTexture> mtlTexture) {
@@ -28995,7 +29007,7 @@ index 2b394922..7b5eadc6 100644
      id<MTLTexture> cachedBaseMTLTexture = mvkGetBaseMTLTexture(_mtlTexture);
      if (cachedBaseMTLTexture == mtlTexture) { return true; }
  
-@@ -1949,7 +2556,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -1949,7 +2561,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
      return newMTLTextureFromBaseMTLTexture(_imageView->_image->getMTLTexture(_planeIndex));
  }
  
@@ -29004,7 +29016,7 @@ index 2b394922..7b5eadc6 100644
      MVKAssert(baseMTLTexture, "Attempting to create an MTLTexture view from a nil base texture.");
      if ( !baseMTLTexture ) { return nil; }
  
-@@ -2025,7 +2632,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2025,7 +2637,7 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
      }
      [aliasTex release];
      return texView;
@@ -29013,7 +29025,7 @@ index 2b394922..7b5eadc6 100644
  
  
  #pragma mark Construction
-@@ -2202,6 +2809,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2202,6 +2814,8 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		[tex release];
  		_mtlTexture = nil;
  	}
@@ -29022,7 +29034,7 @@ index 2b394922..7b5eadc6 100644
  }
  
  MVKImageViewPlane::~MVKImageViewPlane() {
-@@ -2292,6 +2901,12 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2292,6 +2906,12 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  				if (mvkAreAllFlagsEnabled(_usage, newUsage)) { _usage = newUsage; }
  				break;
  			}
@@ -29035,7 +29047,7 @@ index 2b394922..7b5eadc6 100644
              /* case VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO_KHR: {
                  const VkSamplerYcbcrConversionInfoKHR* sampConvInfo = (const VkSamplerYcbcrConversionInfoKHR*)next;
                  break;
-@@ -2327,6 +2942,29 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+@@ -2327,6 +2947,29 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
  		_subresourceRange.layerCount = imgLayerCnt - _subresourceRange.baseArrayLayer;
  	}
  
@@ -29065,7 +29077,7 @@ index 2b394922..7b5eadc6 100644
  	auto& mtlFeats = getMetalFeatures();
  	bool isAttachment = mvkIsAnyFlagEnabled(_usage, (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
  													 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-@@ -2570,6 +3208,31 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
+@@ -2570,6 +3213,31 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
  
  	_requiresConstExprSampler = (pCreateInfo->compareEnable && !getMetalFeatures().depthSampleCompare) || _ycbcrConversion;
  
@@ -29097,7 +29109,7 @@ index 2b394922..7b5eadc6 100644
  	@autoreleasepool {
  		auto mtlDev = getMTLDevice();
  		@synchronized (mtlDev) {
-@@ -2579,7 +3242,7 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
+@@ -2579,7 +3247,7 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
  
  	device->getLiveResources().add(_mtlSamplerState);
  
@@ -29106,7 +29118,7 @@ index 2b394922..7b5eadc6 100644
  }
  
  static MSLSamplerMipFilter getSpvMipFilterFromVkMipMode(VkSamplerMipmapMode vkMipMode) {
-@@ -2638,27 +3301,30 @@ static MSLSamplerBorderColor getSpvBorderColorFromVkBorderColor(VkBorderColor vk
+@@ -2638,27 +3306,30 @@ static MSLSamplerBorderColor getSpvBorderColorFromVkBorderColor(VkBorderColor vk
  	}
  }
  
@@ -42828,7 +42840,7 @@ index 00000000..3f322509
 +
 +} // namespace metalsharp
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.h b/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.h
-index 1665b514..9f19f67a 100644
+index 1665b514..7d0eee16 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.h
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.h
 @@ -22,6 +22,8 @@
@@ -42876,7 +42888,7 @@ index 1665b514..9f19f67a 100644
  	/** Waits for the swapchain present ID to meet or exceed the provided ID. */
  	VkResult waitForPresent(const VkPresentWait2InfoKHR* pWaitInfo);
  
-@@ -124,7 +155,17 @@ protected:
+@@ -124,7 +155,18 @@ protected:
  	void beginPresentation(const MVKImagePresentInfo& presentInfo);
  	void endPresentation(const MVKImagePresentInfo& presentInfo, uint64_t beginPresentTime, uint64_t actualPresentTime = 0);
  	void notifyPresentComplete(const MVKImagePresentInfo& presentInfo);
@@ -42887,6 +42899,7 @@ index 1665b514..9f19f67a 100644
 +	void encodeDrawableOrder(id<MTLTexture> mtlTexture, id<MTLCommandBuffer> mtlCmdBuff);
 +	void sampleMetalFXOnScreenExtent();
 +	double getMinimumDurationPresentTime(uint64_t durationNS);
++	double getMeteredPresentTime();
 +	void sampleRefreshCycleDuration();
 +	void resampleRefreshCycleDuration();
 +	void updateTimingPropertiesRefresh(uint64_t refreshNS);
@@ -42894,11 +42907,15 @@ index 1665b514..9f19f67a 100644
  
  	MVKSurface* _surface = nullptr;
      MVKWatermark* _licenseWatermark = nullptr;
-@@ -134,9 +175,39 @@ protected:
+@@ -134,9 +176,43 @@ protected:
  	VkPastPresentationTimingGOOGLE _presentTimingHistory[kMaxPresentationHistory];
  	std::atomic<uint64_t> _currentAcquisitionID = 0;
  	std::mutex _presentHistoryLock;
 +	std::mutex _minimumDurationLock;
++	static constexpr uint32_t kMeteredPresents = 16;
++	uint64_t _meteredReadyNS[kMeteredPresents] = {};	// When the last presents' commands were done, a ring; under _minimumDurationLock
++	uint64_t _meteredCount = 0;
++	uint64_t _meteredTargetNS = 0;			// The time the last one was given
 +	uint64_t _lastPresentedNS = 0;		// Host clock time the last drawable shown appeared, under _minimumDurationLock
 +	uint64_t _lastMinimumDurationTargetNS = 0;
 +	std::atomic<uint64_t> _refreshCycleNS = 0;		// Zero until measured
@@ -42935,7 +42952,7 @@ index 1665b514..9f19f67a 100644
  	uint64_t _lastFrameTime = 0;
  	VkExtent2D _imageExtent = {0, 0};
  	std::atomic<uint32_t> _unpresentedImageCount = 0;
-@@ -145,4 +216,20 @@ protected:
+@@ -145,4 +221,20 @@ protected:
  	uint32_t _presentHistoryIndex = 0;
  	uint32_t _presentHistoryHeadIndex = 0;
  	bool _isDeliberatelyScaled = false;
@@ -42957,7 +42974,7 @@ index 1665b514..9f19f67a 100644
 +	bool _metalFXRequested = false;
  };
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.mm b/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.mm
-index 4c908669..de9eccfd 100644
+index 4c908669..306b4de7 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKSwapchain.mm
 @@ -16,6 +16,7 @@
@@ -43122,7 +43139,7 @@ index 4c908669..de9eccfd 100644
  VkResult MVKSwapchain::getPastPresentationTiming(uint32_t *pCount, VkPastPresentationTimingGOOGLE *pPresentationTimings) {
  	if (_device->getConfigurationResult() != VK_SUCCESS) { return _device->getConfigurationResult(); }
  
-@@ -243,19 +336,239 @@
+@@ -243,19 +336,266 @@
  	return res;
  }
  
@@ -43318,6 +43335,33 @@ index 4c908669..de9eccfd 100644
  	_unpresentedImageCount++;
  }
  
++// With frames generated between the app's own, the app paces its presents by the CPU's clock, but each is shown when its
++// GPU work is done. The generated frame's ends late, right before the next one's: the display then has two frames in a
++// row and a long gap, at whatever rate. So each present is kept from the last one by the mean time between them. It waits
++// for no more than that time, and somewhat less than the mean is asked for, so that a late frame's delay wears off.
++// Returns the host time to present at, or 0 for at once.
++double MVKSwapchain::getMeteredPresentTime() {
++	static const bool enabled = mvkGetEnvVarNumber("METALSHARP_FRAME_METERING", 1) != 0;
++	if ( !enabled ) { return 0; }
++	uint64_t nowNS = (uint64_t)(CACurrentMediaTime() * 1.0e9);
++	bool isGenerating = _device->isGeneratingFrames();
++	lock_guard<mutex> lock(_minimumDurationLock);
++	uint64_t lastNS = _meteredCount ? _meteredReadyNS[(_meteredCount - 1) % kMeteredPresents] : 0;
++	if ( !isGenerating || nowNS - lastNS > 150'000'000 ) { _meteredCount = 0; _meteredTargetNS = 0; }	// A pause isn't a rhythm
++	if ( !isGenerating ) { return 0; }
++
++	uint32_t known = (uint32_t)std::min<uint64_t>(_meteredCount, kMeteredPresents);
++	uint64_t oldestNS = known ? _meteredReadyNS[(_meteredCount - known) % kMeteredPresents] : nowNS;
++	_meteredReadyNS[_meteredCount++ % kMeteredPresents] = nowNS;
++	uint64_t targetNS = nowNS;
++	if (known >= 4) {
++		uint64_t meanNS = (nowNS - oldestNS) / known;
++		targetNS = std::min(std::max(nowNS, _meteredTargetNS + meanNS * 31 / 32), nowNS + meanNS);
++	}
++	_meteredTargetNS = targetNS;
++	return targetNS > nowNS ? targetNS / 1.0e9 : 0;
++}
++
 +// A relative present target: the host time a duration after the previous frame appears, or now if that has passed.
 +// Presenting at a time paces windowed presents, where a minimum duration does not. The previous frame may not be
 +// on screen yet, so when it appears is predicted: the refresh it was aimed at, on the grid of refreshes through the
@@ -43367,7 +43411,7 @@ index 4c908669..de9eccfd 100644
  void MVKSwapchain::endPresentation(const MVKImagePresentInfo& presentInfo, uint64_t beginPresentTime, uint64_t actualPresentTime) {
  	_unpresentedImageCount--;
  
-@@ -277,6 +590,7 @@
+@@ -277,6 +617,7 @@
  	_presentHistoryIndex = (_presentHistoryIndex + 1) % kMaxPresentationHistory;
  }
  
@@ -43375,7 +43419,7 @@ index 4c908669..de9eccfd 100644
  void MVKSwapchain::notifyPresentComplete(const MVKImagePresentInfo& presentInfo) {
  	if (presentInfo.presentId != 0) {
  		std::unique_lock pidLock(_currentPresentIdMutex);
-@@ -285,6 +599,24 @@
+@@ -285,6 +626,24 @@
  	}
  }
  
@@ -43400,7 +43444,7 @@ index 4c908669..de9eccfd 100644
  // Because of a regression in Metal, the most recent one or two presentations may not complete
  // and call back. To work around this, if there are any uncompleted presentations, change the
  // drawableSize of the CAMetalLayer, which will trigger presentation completion and callbacks.
-@@ -425,6 +757,14 @@ static inline CIE1931XY VkXYColorEXTToCIE1931XY(VkXYColorEXT xy) {
+@@ -425,6 +784,14 @@ static inline CIE1931XY VkXYColorEXTToCIE1931XY(VkXYColorEXT xy) {
  
  	_isDeliberatelyScaled = pScalingInfo && pScalingInfo->scalingBehavior;
  
@@ -43415,7 +43459,7 @@ index 4c908669..de9eccfd 100644
  	// Set the list of present modes that can be specified in a queue
  	// present submission without causing the swapchain to be rebuilt.
  	if (pPresentModesInfo) {
-@@ -437,8 +777,13 @@ static inline CIE1931XY VkXYColorEXTToCIE1931XY(VkXYColorEXT xy) {
+@@ -437,8 +804,13 @@ static inline CIE1931XY VkXYColorEXTToCIE1931XY(VkXYColorEXT xy) {
  	uint32_t imgCnt = mvkClamp(pCreateInfo->minImageCount,
  							   mtlFeats.minSwapchainImageCount,
  							   mtlFeats.maxSwapchainImageCount);
@@ -43429,7 +43473,7 @@ index 4c908669..de9eccfd 100644
  }
  
  // kCAGravityResize is the Metal default
-@@ -499,7 +844,7 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
+@@ -499,7 +871,7 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
  	}
  
  	auto minMagFilter = getMVKConfig().swapchainMinMagFilterUseNearest ? kCAFilterNearest : kCAFilterLinear;
@@ -43438,7 +43482,7 @@ index 4c908669..de9eccfd 100644
  	mtlLayer.device = getMTLDevice();
  	mtlLayer.pixelFormat = getPixelFormats()->getMTLPixelFormat(pCreateInfo->imageFormat);
  	mtlLayer.maximumDrawableCount = imgCnt;
-@@ -511,7 +856,8 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
+@@ -511,7 +883,8 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
  																			  VK_IMAGE_USAGE_TRANSFER_DST_BIT |
  																			  VK_IMAGE_USAGE_SAMPLED_BIT |
  																			  VK_IMAGE_USAGE_STORAGE_BIT)) &&
@@ -43448,7 +43492,7 @@ index 4c908669..de9eccfd 100644
  
  	if (pCreateInfo->compositeAlpha != VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR) {
  		mtlLayer.opaque = pCreateInfo->compositeAlpha == VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-@@ -658,5 +1004,136 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
+@@ -658,5 +1031,136 @@ static CALayerContentsGravity getCALayerContentsGravity(VkSwapchainPresentScalin
  
  MVKSwapchain::~MVKSwapchain() {
      if (_licenseWatermark) { _licenseWatermark->destroy(); }

@@ -286,10 +286,15 @@ Small submissions share Metal command buffers and render passes:
 so a game capped at half or a third of the refresh rate stays capped. The refresh rate is that of the screen the window
 is on, measured again every 30 presents, so it follows the window to another screen and a change of refresh rate.
 
+While frames are generated between the game's own (DLSS Frame Generation) and vertical sync is off, each present is
+kept from the last one by the mean time between them, as both frames of a pair are done at nearly the same time. A
+frame is held for no longer than that. With vertical sync on, the display spaces them.
+
 | Variable | Effect |
 | --- | --- |
 | `MVK_CONFIG_MAXIMUM_PRESENT_FRAME_RATE=n` | Show at most n frames a second, for games without a frame cap of their own. Frames are aligned to refreshes, so the rate shown is the refresh rate divided by a whole number, at most n (on 120 Hz, `60` gives 60 and `50` gives 40). |
 | `MVK_CONFIG_PRESENT_WAIT_AT_GPU_COMPLETION=1` | A present wait (DXVK's frame latency) ends when the frame's GPU work completes, not when it is on screen. Frames then queue ahead of the display by up to a refresh or two more. |
+| `METALSHARP_FRAME_METERING=0` | Show generated frames as soon as they are done. |
 
 ### HUDs
 
