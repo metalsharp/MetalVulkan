@@ -28924,7 +28924,7 @@ index 1d2c08f5..0a803b52 100644
  	MVKSmallVector<MVKDebugReportCallback*> _debugReportCallbacks;
  	MVKSmallVector<MVKDebugUtilsMessenger*> _debugUtilMessengers;
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKInstance.mm b/MoltenVK/MoltenVK/GPUObjects/MVKInstance.mm
-index ef69994a..a773797a 100644
+index ef69994a..0dbd8756 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKInstance.mm
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKInstance.mm
 @@ -34,6 +34,7 @@
@@ -28973,7 +28973,7 @@ index ef69994a..a773797a 100644
  
  // Add an extension function that requires either another extension or a certain core version.
  #define ADD_INST_EXT_VER_OR_EXT_ENTRY_POINT(func, EXT1, API, EXT2)	\
-@@ -625,6 +632,42 @@
+@@ -625,6 +632,43 @@
  	ADD_DVC_ENTRY_POINT(vkCmdSetScissor);
  	ADD_DVC_ENTRY_POINT(vkCmdSetLineWidth);
  	ADD_DVC_ENTRY_POINT(vkCmdSetDepthBias);
@@ -29006,6 +29006,7 @@ index ef69994a..a773797a 100644
 +	ADD_DVC_EXT_ENTRY_POINT(vkCmdSetDepthClampRangeEXT, EXT_DEPTH_CLAMP_CONTROL);
 +	ADD_DVC_EXT_ENTRY_POINT(vkCmdWriteBufferMarkerAMD, AMD_BUFFER_MARKER);
 +	ADD_DVC_EXT_ENTRY_POINT(vkCmdWriteBufferMarker2AMD, AMD_BUFFER_MARKER);
++	ADD_DVC_EXT_AND_EXT_ENTRY_POINT(vkCmdWriteMarkerToMemoryAMD, AMD_BUFFER_MARKER, KHR_DEVICE_ADDRESS_COMMANDS);
 +	ADD_DVC_EXT_ENTRY_POINT(vkCreatePipelineBinariesKHR, KHR_PIPELINE_BINARY);
 +	ADD_DVC_EXT_ENTRY_POINT(vkDestroyPipelineBinaryKHR, KHR_PIPELINE_BINARY);
 +	ADD_DVC_EXT_ENTRY_POINT(vkGetPipelineKeyKHR, KHR_PIPELINE_BINARY);
@@ -29016,7 +29017,7 @@ index ef69994a..a773797a 100644
  	ADD_DVC_ENTRY_POINT(vkCmdSetBlendConstants);
  	ADD_DVC_ENTRY_POINT(vkCmdSetDepthBounds);
  	ADD_DVC_ENTRY_POINT(vkCmdSetStencilCompareMask);
-@@ -757,8 +800,42 @@
+@@ -757,8 +801,42 @@
  	ADD_DVC_EXT_ENTRY_POINT_ALIAS(vkCmdSetLineStippleEXT, vkCmdSetLineStipple, EXT_LINE_RASTERIZATION);
  
  	// Device extension functions.
@@ -29059,7 +29060,7 @@ index ef69994a..a773797a 100644
      ADD_DVC_EXT_ENTRY_POINT(vkCreateDeferredOperationKHR, KHR_DEFERRED_HOST_OPERATIONS);
      ADD_DVC_EXT_ENTRY_POINT(vkDeferredOperationJoinKHR, KHR_DEFERRED_HOST_OPERATIONS);
      ADD_DVC_EXT_ENTRY_POINT(vkDestroyDeferredOperationKHR, KHR_DEFERRED_HOST_OPERATIONS);
-@@ -773,10 +850,23 @@
+@@ -773,10 +851,23 @@
  	ADD_DVC_EXT_VER_OR_EXT_ENTRY_POINT(vkGetDeviceGroupSurfacePresentModesKHR, KHR_SWAPCHAIN, 1_1, KHR_DEVICE_GROUP);
  	// n.b. This is an instance function because it operates on physical devices,
  	// even though VK_KHR_swapchain is a device extension.
@@ -29084,7 +29085,7 @@ index ef69994a..a773797a 100644
  	ADD_DVC_EXT_ENTRY_POINT(vkReleaseSwapchainImagesKHR, KHR_SWAPCHAIN_MAINTENANCE_1);
  	ADD_DVC_EXT_ENTRY_POINT_ALIAS(vkGetCalibratedTimestampsEXT, vkGetCalibratedTimestampsKHR, EXT_CALIBRATED_TIMESTAMPS);
  	ADD_DVC_EXT_ENTRY_POINT_ALIAS(vkGetPhysicalDeviceCalibrateableTimeDomainsEXT, vkGetPhysicalDeviceCalibrateableTimeDomainsKHR, EXT_CALIBRATED_TIMESTAMPS);
-@@ -786,13 +876,65 @@
+@@ -786,13 +877,65 @@
  	ADD_DVC_EXT_ENTRY_POINT(vkCmdDebugMarkerEndEXT, EXT_DEBUG_MARKER);
  	ADD_DVC_EXT_ENTRY_POINT(vkCmdDebugMarkerInsertEXT, EXT_DEBUG_MARKER);
  	ADD_DVC_EXT_ENTRY_POINT(vkGetMemoryHostPointerPropertiesEXT, EXT_EXTERNAL_MEMORY_HOST);
@@ -29150,7 +29151,7 @@ index ef69994a..a773797a 100644
  	ADD_DVC_EXT_ENTRY_POINT(vkGetRefreshCycleDurationGOOGLE, GOOGLE_DISPLAY_TIMING);
  	ADD_DVC_EXT_ENTRY_POINT(vkGetPastPresentationTimingGOOGLE, GOOGLE_DISPLAY_TIMING);
  	ADD_DVC_EXT_ENTRY_POINT(vkCmdSetLogicOpEXT, EXT_EXTENDED_DYNAMIC_STATE_2);
-@@ -817,9 +959,14 @@
+@@ -817,9 +960,14 @@
  	ADD_DVC_EXT_ENTRY_POINT(vkCmdSetRasterizationStreamEXT, EXT_EXTENDED_DYNAMIC_STATE_3);
  	ADD_DVC_EXT_ENTRY_POINT(vkCmdSetSampleLocationsEnableEXT, EXT_EXTENDED_DYNAMIC_STATE_3);
  	ADD_DVC_EXT_ENTRY_POINT(vkCmdSetSampleMaskEXT, EXT_EXTENDED_DYNAMIC_STATE_3);
@@ -29165,7 +29166,7 @@ index ef69994a..a773797a 100644
  }
  
  void MVKInstance::logVersions() {
-@@ -856,4 +1003,3 @@
+@@ -856,4 +1004,3 @@
  	mvkDestroyContainerContents(_debugReportCallbacks);
  	mvkDestroyContainerContents(_debugUtilMessengers);
  }
@@ -56130,7 +56131,7 @@ index 9ee4db10..74ca8819 100644
          result |= 1 << kMVKBarrierStageCopy;
  
 diff --git a/MoltenVK/MoltenVK/Vulkan/vulkan.mm b/MoltenVK/MoltenVK/Vulkan/vulkan.mm
-index 9ee0c4eb..b47fd11e 100644
+index 9ee0c4eb..7e65985c 100644
 --- a/MoltenVK/MoltenVK/Vulkan/vulkan.mm
 +++ b/MoltenVK/MoltenVK/Vulkan/vulkan.mm
 @@ -38,9 +38,13 @@
@@ -57230,21 +57231,11 @@ index 9ee0c4eb..b47fd11e 100644
  	MVKTraceVulkanCallEnd();
  }
  
-@@ -3089,74 +3675,294 @@ MVK_PUBLIC_VULKAN_SYMBOL void vkCmdPushDescriptorSetWithTemplate(
- 	MVKTraceVulkanCallEnd();
+@@ -3099,64 +3685,284 @@ MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCopyImageToImage(
+ 	return rslt;
  }
  
--MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCopyImageToImage(
-+MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCopyImageToImage(
-+    VkDevice                                    device,
-+    const VkCopyImageToImageInfo*               pCopyImageToImageInfo) {
-+
-+	MVKTraceVulkanCallStart();
-+	VkResult rslt = MVKImage::copyImageToImage(pCopyImageToImageInfo);
-+	MVKTraceVulkanCallEnd();
-+	return rslt;
-+}
-+
+-MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCopyImageToMemory(
 +MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCopyImageToMemory(
 +    VkDevice                                    device,
 +    const VkCopyImageToMemoryInfo*              pCopyImageToMemoryInfo) {
@@ -57418,53 +57409,40 @@ index 9ee0c4eb..b47fd11e 100644
 +}
 +
 +MVK_PUBLIC_VULKAN_SYMBOL VkResult vkBuildAccelerationStructuresKHR(
-     VkDevice                                    device,
--    const VkCopyImageToImageInfo*               pCopyImageToImageInfo) {
++    VkDevice                                    device,
 +    VkDeferredOperationKHR                      deferredOperation,
 +    uint32_t                                    infoCount,
 +    const VkAccelerationStructureBuildGeometryInfoKHR* pInfos,
 +    const VkAccelerationStructureBuildRangeInfoKHR* const* ppBuildRangeInfos) {
- 
--	MVKTraceVulkanCallStart();
--	VkResult rslt = MVKImage::copyImageToImage(pCopyImageToImageInfo);
--	MVKTraceVulkanCallEnd();
--	return rslt;
++
 +    MVKTraceVulkanCallStart();
 +    VkResult result = MVKDevice::getMVKDevice(device)->reportError(
 +        VK_ERROR_FEATURE_NOT_PRESENT, "vkBuildAccelerationStructuresKHR(): Host acceleration-structure builds are not supported by Metal.");
 +    MVKTraceVulkanCallEnd();
 +    return result;
- }
- 
--MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCopyImageToMemory(
++}
++
 +MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCopyAccelerationStructureKHR(
-     VkDevice                                    device,
--    const VkCopyImageToMemoryInfo*              pCopyImageToMemoryInfo) {
++    VkDevice                                    device,
 +    VkDeferredOperationKHR                      deferredOperation,
 +    const VkCopyAccelerationStructureInfoKHR*   pInfo) {
- 
--	MVKTraceVulkanCallStart();
--	MVKImage* srcImg = (MVKImage*)pCopyImageToMemoryInfo->srcImage;
--	VkResult rslt = srcImg->copyImageToMemory(pCopyImageToMemoryInfo);
--	MVKTraceVulkanCallEnd();
--	return rslt;
++
 +    MVKTraceVulkanCallStart();
 +    VkResult result = MVKDevice::getMVKDevice(device)->reportError(
 +        VK_ERROR_FEATURE_NOT_PRESENT, "vkCopyAccelerationStructureKHR(): Host acceleration-structure copies are not supported by Metal.");
 +    MVKTraceVulkanCallEnd();
 +    return result;
- }
- 
--MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCopyMemoryToImage(
++}
++
 +MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCopyAccelerationStructureToMemoryKHR(
      VkDevice                                    device,
--	const VkCopyMemoryToImageInfo*              pCopyMemoryToImageInfo) {
+-    const VkCopyImageToMemoryInfo*              pCopyImageToMemoryInfo) {
 +    VkDeferredOperationKHR                      deferredOperation,
 +    const VkCopyAccelerationStructureToMemoryInfoKHR* pInfo) {
  
 -	MVKTraceVulkanCallStart();
--	MVKImage* dstImg = (MVKImage*)pCopyMemoryToImageInfo->dstImage;
--	VkResult rslt = dstImg->copyMemoryToImage(pCopyMemoryToImageInfo);
+-	MVKImage* srcImg = (MVKImage*)pCopyImageToMemoryInfo->srcImage;
+-	VkResult rslt = srcImg->copyImageToMemory(pCopyImageToMemoryInfo);
 -	MVKTraceVulkanCallEnd();
 -	return rslt;
 +    MVKTraceVulkanCallStart();
@@ -57474,18 +57452,18 @@ index 9ee0c4eb..b47fd11e 100644
 +    return result;
  }
  
--MVK_PUBLIC_VULKAN_SYMBOL VkResult vkTransitionImageLayout(
+-MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCopyMemoryToImage(
 +MVK_PUBLIC_VULKAN_SYMBOL VkResult vkCopyMemoryToAccelerationStructureKHR(
      VkDevice                                    device,
--    uint32_t                                    transitionCount,
--    const VkHostImageLayoutTransitionInfo*      pTransitions) {
+-	const VkCopyMemoryToImageInfo*              pCopyMemoryToImageInfo) {
 +    VkDeferredOperationKHR                      deferredOperation,
 +    const VkCopyMemoryToAccelerationStructureInfoKHR* pInfo) {
  
 -	MVKTraceVulkanCallStart();
--	// Metal lacks the concept of image layouts, so nothing to do.
+-	MVKImage* dstImg = (MVKImage*)pCopyMemoryToImageInfo->dstImage;
+-	VkResult rslt = dstImg->copyMemoryToImage(pCopyMemoryToImageInfo);
 -	MVKTraceVulkanCallEnd();
--	return VK_SUCCESS;
+-	return rslt;
 +    MVKTraceVulkanCallStart();
 +    VkResult result = MVKDevice::getMVKDevice(device)->reportError(
 +        VK_ERROR_FEATURE_NOT_PRESENT, "vkCopyMemoryToAccelerationStructureKHR(): Host acceleration-structure deserialization is not supported by Metal.");
@@ -57493,12 +57471,11 @@ index 9ee0c4eb..b47fd11e 100644
 +    return result;
  }
  
--MVK_PUBLIC_VULKAN_SYMBOL void vkCmdSetLineStipple(
--	VkCommandBuffer                             commandBuffer,
--    uint32_t                                    lineStippleFactor,
--    uint16_t                                    lineStipplePattern) {
+-MVK_PUBLIC_VULKAN_SYMBOL VkResult vkTransitionImageLayout(
 +MVK_PUBLIC_VULKAN_SYMBOL VkResult vkWriteAccelerationStructuresPropertiesKHR(
-+    VkDevice                                    device,
+     VkDevice                                    device,
+-    uint32_t                                    transitionCount,
+-    const VkHostImageLayoutTransitionInfo*      pTransitions) {
 +    uint32_t                                    accelerationStructureCount,
 +    const VkAccelerationStructureKHR*           pAccelerationStructures,
 +    VkQueryType                                 queryType,
@@ -57507,7 +57484,9 @@ index 9ee0c4eb..b47fd11e 100644
 +    size_t                                      stride) {
  
 -	MVKTraceVulkanCallStart();
+-	// Metal lacks the concept of image layouts, so nothing to do.
 -	MVKTraceVulkanCallEnd();
+-	return VK_SUCCESS;
 +    MVKTraceVulkanCallStart();
 +    VkResult result = MVKDevice::getMVKDevice(device)->reportError(
 +        VK_ERROR_FEATURE_NOT_PRESENT, "vkWriteAccelerationStructuresPropertiesKHR(): Host acceleration-structure queries are not supported by Metal.");
@@ -57515,31 +57494,38 @@ index 9ee0c4eb..b47fd11e 100644
 +    return result;
  }
  
--MVK_PUBLIC_VULKAN_SYMBOL void vkCmdSetRenderingAttachmentLocations(
+-MVK_PUBLIC_VULKAN_SYMBOL void vkCmdSetLineStipple(
+-	VkCommandBuffer                             commandBuffer,
+-    uint32_t                                    lineStippleFactor,
+-    uint16_t                                    lineStipplePattern) {
 +MVK_PUBLIC_VULKAN_SYMBOL void vkCmdCopyAccelerationStructureKHR(
-     VkCommandBuffer                             commandBuffer,
--	const VkRenderingAttachmentLocationInfo*    pLocationInfo) {
++    VkCommandBuffer                             commandBuffer,
 +    const VkCopyAccelerationStructureInfoKHR*   pInfo) {
  
 -	MVKTraceVulkanCallStart();
--	MVKAddCmd(SetRenderingAttachmentLocations, commandBuffer, pLocationInfo);
 -	MVKTraceVulkanCallEnd();
 +    MVKTraceVulkanCallStart();
 +    MVKAddRayCmd(CopyAccelerationStructure, commandBuffer, pInfo->src, pInfo->dst, pInfo->mode);
 +    MVKTraceVulkanCallEnd();
  }
  
--MVK_PUBLIC_VULKAN_SYMBOL void vkCmdSetRenderingInputAttachmentIndices(
+-MVK_PUBLIC_VULKAN_SYMBOL void vkCmdSetRenderingAttachmentLocations(
+-    VkCommandBuffer                             commandBuffer,
+-	const VkRenderingAttachmentLocationInfo*    pLocationInfo) {
 +MVK_PUBLIC_VULKAN_SYMBOL void vkCmdCopyAccelerationStructureToMemoryKHR(
 +    VkCommandBuffer                                     commandBuffer,
 +    const VkCopyAccelerationStructureToMemoryInfoKHR*   pInfo) {
-+
+ 
+-	MVKTraceVulkanCallStart();
+-	MVKAddCmd(SetRenderingAttachmentLocations, commandBuffer, pLocationInfo);
+-	MVKTraceVulkanCallEnd();
 +    MVKTraceVulkanCallStart();
 +	MVKAddRayCmd(CopyAccelerationStructureToMemory, commandBuffer,
 +		(MVKAccelerationStructure*)pInfo->src, pInfo->dst.deviceAddress, pInfo->mode);
 +    MVKTraceVulkanCallEnd();
-+}
-+
+ }
+ 
+-MVK_PUBLIC_VULKAN_SYMBOL void vkCmdSetRenderingInputAttachmentIndices(
 +MVK_PUBLIC_VULKAN_SYMBOL void vkCmdCopyMemoryToAccelerationStructureKHR(
 +    VkCommandBuffer                                     commandBuffer,
 +    const VkCopyMemoryToAccelerationStructureInfoKHR* pInfo) {
@@ -57736,12 +57722,19 @@ index 9ee0c4eb..b47fd11e 100644
  #pragma mark -
  #pragma mark VK_KHR_map_memory2 extension
  
-@@ -3466,17 +4419,177 @@ MVK_PUBLIC_VULKAN_SYMBOL VkResult vkWaitForPresentKHR(
+@@ -3465,18 +4418,178 @@ MVK_PUBLIC_VULKAN_SYMBOL VkResult vkWaitForPresentKHR(
+ 	return rslt;
  }
  
- 
+-
 -#pragma mark -
 -#pragma mark VK_KHR_present_wait2 extension
+-
+-MVK_PUBLIC_VULKAN_SYMBOL VkResult vkWaitForPresent2KHR(
+-    VkDevice                                    device,
+-    VkSwapchainKHR                              swapchain,
+-    const VkPresentWait2InfoKHR*                pPresentWait2Info) {
++
 +#pragma mark -
 +#pragma mark VK_KHR_present_wait2 extension
 +
@@ -57904,11 +57897,7 @@ index 9ee0c4eb..b47fd11e 100644
 +	MVKTraceVulkanCallEnd();
 +	return rslt;
 +}
- 
--MVK_PUBLIC_VULKAN_SYMBOL VkResult vkWaitForPresent2KHR(
--    VkDevice                                    device,
--    VkSwapchainKHR                              swapchain,
--    const VkPresentWait2InfoKHR*                pPresentWait2Info) {
++
 +MVK_PUBLIC_VULKAN_SYMBOL VkResult vkGetPastPresentationTimingEXT(
 +	VkDevice                                    device,
 +	const VkPastPresentationTimingInfoEXT*      pPastPresentationTimingInfo,
@@ -57945,7 +57934,7 @@ index 9ee0c4eb..b47fd11e 100644
      MVKTraceVulkanCallEnd();
  }
  
-@@ -4172,129 +5292,637 @@ MVK_PUBLIC_VULKAN_SYMBOL void vkCmdSetProvokingVertexModeEXT(
+@@ -4172,129 +5292,649 @@ MVK_PUBLIC_VULKAN_SYMBOL void vkCmdSetProvokingVertexModeEXT(
      VkCommandBuffer                             commandBuffer,
      VkProvokingVertexModeEXT                    provokingVertexMode) {
  
@@ -58292,6 +58281,18 @@ index 9ee0c4eb..b47fd11e 100644
 +	VkDeviceSize offset;
 +	VkBuffer buffer = mvkBufferAtAddress(commandBuffer, pDstRange->address, pDstRange->size, offset, __func__);
 +	if (buffer && pDstRange->size) { vkCmdFillBuffer(commandBuffer, buffer, offset, pDstRange->size, data); }
++	MVKTraceVulkanCallEnd();
++}
++
++// As vkCmdWriteBufferMarker2AMD().
++MVK_PUBLIC_VULKAN_SYMBOL void vkCmdWriteMarkerToMemoryAMD(
++	VkCommandBuffer                             commandBuffer,
++	const VkMemoryMarkerInfoAMD*                pInfo) {
++
++	MVKTraceVulkanCallStart();
++	VkDeviceSize offset;
++	VkBuffer buffer = mvkBufferAtAddress(commandBuffer, pInfo->dstRange.address, sizeof(uint32_t), offset, __func__);
++	if (buffer) { vkCmdWriteBufferMarker2AMD(commandBuffer, pInfo->stage, buffer, offset, pInfo->marker); }
 +	MVKTraceVulkanCallEnd();
 +}
 +
@@ -58655,7 +58656,7 @@ index 9ee0c4eb..b47fd11e 100644
  
  
  #pragma mark -
-@@ -4383,7 +6011,7 @@ MVK_PUBLIC_VULKAN_SYMBOL void vkExportMetalObjectsEXT(
+@@ -4383,7 +6023,7 @@ MVK_PUBLIC_VULKAN_SYMBOL void vkExportMetalObjectsEXT(
  #pragma mark -
  #pragma mark VK_EXT_sample_locations extension
  
@@ -58664,7 +58665,7 @@ index 9ee0c4eb..b47fd11e 100644
  	VkPhysicalDevice                            physicalDevice,
  	VkSampleCountFlagBits                       samples,
  	VkMultisamplePropertiesEXT*                 pMultisampleProperties) {
-@@ -4394,7 +6022,7 @@ void vkGetPhysicalDeviceMultisamplePropertiesEXT(
+@@ -4394,7 +6034,7 @@ void vkGetPhysicalDeviceMultisamplePropertiesEXT(
  	MVKTraceVulkanCallEnd();
  }
  
@@ -58673,7 +58674,7 @@ index 9ee0c4eb..b47fd11e 100644
  	VkCommandBuffer                             commandBuffer,
  	const VkSampleLocationsInfoEXT*             pSampleLocationsInfo) {
  
-@@ -4409,6 +6037,163 @@ void vkCmdSetSampleLocationsEXT(
+@@ -4409,6 +6049,163 @@ void vkCmdSetSampleLocationsEXT(
  
  MVK_PUBLIC_VULKAN_CORE_ALIAS(vkGetPhysicalDeviceToolProperties, EXT);
  
@@ -58837,7 +58838,7 @@ index 9ee0c4eb..b47fd11e 100644
  
  #pragma mark -
  #pragma mark VK_GOOGLE_display_timing extension
-@@ -4439,6 +6224,41 @@ MVK_PUBLIC_VULKAN_SYMBOL VkResult vkGetPastPresentationTimingGOOGLE(
+@@ -4439,6 +6236,41 @@ MVK_PUBLIC_VULKAN_SYMBOL VkResult vkGetPastPresentationTimingGOOGLE(
  }
  
  

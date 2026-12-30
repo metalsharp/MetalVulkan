@@ -1,5 +1,6 @@
 /* GPU test: VK_KHR_device_address_commands. Fills, updates and copies memory by device address, with a range barrier
- * between, dispatches with arguments read from an address, and copies an image to and from addresses. */
+ * between, dispatches with arguments read from an address, and copies an image to and from addresses. With
+ * VK_AMD_buffer_marker, writes a marker to an address. */
 #include "vkcommon.h"
 
 #define ADDR_USAGE (VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | \
@@ -52,8 +53,8 @@ int main(int argc, char **argv)
     dac.deviceAddressCommands = VK_TRUE;
     v12.bufferDeviceAddress = VK_TRUE;
     v13.synchronization2 = VK_TRUE;
-    static const char *const de[] = { "VK_KHR_portability_subset", "VK_KHR_device_address_commands" };
-    vkctx_init(&c, &f2, de, 2);
+    static const char *const de[] = { "VK_KHR_portability_subset", "VK_KHR_device_address_commands", "VK_AMD_buffer_marker" };
+    vkctx_init(&c, &f2, de, 3);
 
     PFN_vkCmdFillMemoryKHR fillMemory = (PFN_vkCmdFillMemoryKHR)vkGetDeviceProcAddr(c.device, "vkCmdFillMemoryKHR");
     PFN_vkCmdUpdateMemoryKHR updateMemory = (PFN_vkCmdUpdateMemoryKHR)vkGetDeviceProcAddr(c.device, "vkCmdUpdateMemoryKHR");
@@ -61,7 +62,8 @@ int main(int argc, char **argv)
     PFN_vkCmdDispatchIndirect2KHR dispatchIndirect = (PFN_vkCmdDispatchIndirect2KHR)vkGetDeviceProcAddr(c.device, "vkCmdDispatchIndirect2KHR");
     PFN_vkCmdCopyMemoryToImageKHR copyToImage = (PFN_vkCmdCopyMemoryToImageKHR)vkGetDeviceProcAddr(c.device, "vkCmdCopyMemoryToImageKHR");
     PFN_vkCmdCopyImageToMemoryKHR copyFromImage = (PFN_vkCmdCopyImageToMemoryKHR)vkGetDeviceProcAddr(c.device, "vkCmdCopyImageToMemoryKHR");
-    if (!fillMemory || !updateMemory || !copyMemory || !dispatchIndirect || !copyToImage || !copyFromImage)
+    PFN_vkCmdWriteMarkerToMemoryAMD writeMarker = (PFN_vkCmdWriteMarkerToMemoryAMD)vkGetDeviceProcAddr(c.device, "vkCmdWriteMarkerToMemoryAMD");
+    if (!fillMemory || !updateMemory || !copyMemory || !dispatchIndirect || !copyToImage || !copyFromImage || !writeMarker)
     {
         printf("FAIL: missing entry points\n");
         return 1;
@@ -137,6 +139,8 @@ int main(int argc, char **argv)
     ir.addressRange = (VkDeviceAddressRangeKHR){ ba + 3072, 64 };
     ir.imageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     copyFromImage(cb, &toImage);
+    VkMemoryMarkerInfoAMD marker = { VK_STRUCTURE_TYPE_MEMORY_MARKER_INFO_AMD, NULL, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, { ba + 256, 4 }, 0, 0x4d41524bu };
+    writeMarker(cb, &marker);
     vkctx_submit(&c, cb);
 
     const uint32_t *pb = b.map;
@@ -150,6 +154,8 @@ int main(int argc, char **argv)
     }
     EXPECT_EQ("word before the copy", pb[7], 0);
     EXPECT_EQ("word after the copy", pb[40], 0);
+    EXPECT_EQ("marker", pb[64], 0x4d41524bu);
+    EXPECT_EQ("word after the marker", pb[65], 0);
     EXPECT_EQ("workgroups dispatched", ((uint32_t *)counter.map)[0], 12);
     for (uint32_t i = 0; i < 16; i++)
     {
