@@ -20886,7 +20886,7 @@ index 3cdc6234..66db96b1 100644
  					break;
  			}
 diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
-index 534a414f..54fd0189 100644
+index 534a414f..6f88e7ea 100644
 --- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
 +++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
 @@ -27,8 +27,19 @@
@@ -21448,7 +21448,7 @@ index 534a414f..54fd0189 100644
  	/**
  	 * Checks if automatic GPU capture is supported, and is enabled for the specified auto
  	 * capture scope, and if so, starts capturing from the specified Metal capture object.
-@@ -977,25 +1330,68 @@ public:
+@@ -977,25 +1330,76 @@ public:
  
  	void* getResourceIdFromHandle(const VkMemoryGetMetalHandleInfoEXT* pGetMetalHandleInfo) const;
  
@@ -21501,14 +21501,21 @@ index 534a414f..54fd0189 100644
 -		@synchronized(_residencySet) {
 -			[_residencySet removeAllocation:allocation];
 +		if ( !_residencySet || !allocation ) { return; }
-+		std::lock_guard<std::mutex> lock(_residencyLock);
-+		auto it = _residencyCounts.find(allocation);
-+		if (it == _residencyCounts.end() || --it->second) { return; }
-+		_residencyCounts.erase(it);
-+		if ( [allocation conformsToProtocol: @protocol(MTLHeap)] ) { _residentHeaps.erase(allocation); }
-+		[_residencySet removeAllocation: allocation];
-+		_residencyRemovals.push_back([allocation retain]);
-+		_isResidencySetDirty = true;
++		bool commits = false;
++		{
++			std::lock_guard<std::mutex> lock(_residencyLock);
++			auto it = _residencyCounts.find(allocation);
++			if (it == _residencyCounts.end() || --it->second) { return; }
++			_residencyCounts.erase(it);
++			if ( [allocation conformsToProtocol: @protocol(MTLHeap)] ) { _residentHeaps.erase(allocation); }
++			[_residencySet removeAllocation: allocation];
++			_residencyRemovals.push_back([allocation retain]);
++			_isResidencySetDirty = true;
++			_residencyRemovedSize += allocation.allocatedSize;
++			commits = _residencyRemovedSize >= 128 * MEBI;
++		}
++		// An app that frees memory without submitting anything would keep all of it
++		if (commits) { commitResidencySet(); }
 +	}
 +
 +	/** Commits the changes made to the residency set since the last commit. Call before committing Metal command buffers. */
@@ -21520,13 +21527,14 @@ index 534a414f..54fd0189 100644
 +			if ( !_isResidencySetDirty ) { return; }
  			[_residencySet commit];
 +			_isResidencySetDirty = false;
++			_residencyRemovedSize = 0;
 +			removals.swap(_residencyRemovals);
  		}
 +		for (id<MTLAllocation> allocation : removals) { [allocation release]; }
  	}
  #endif
  
-@@ -1011,6 +1407,56 @@ public:
+@@ -1011,6 +1415,56 @@ public:
  #endif
  	}
  
@@ -21583,7 +21591,7 @@ index 534a414f..54fd0189 100644
  	bool hasResidencySet() {
  #if MVK_XCODE_16
  		return _residencySet != nil;
-@@ -1050,12 +1496,50 @@ public:
+@@ -1050,12 +1504,50 @@ public:
  		return _barrierFences[stage][index];
  	}
  
@@ -21634,7 +21642,7 @@ index 534a414f..54fd0189 100644
  	MVKImage* addImage(MVKImage* mvkImg);
  	MVKImage* removeImage(MVKImage* mvkImg);
      void initPerformanceTracking();
-@@ -1076,6 +1560,8 @@ protected:
+@@ -1076,6 +1568,8 @@ protected:
  	void getDescriptorVariableDescriptorCountLayoutSupport(const VkDescriptorSetLayoutCreateInfo* pCreateInfo,
  														   VkDescriptorSetLayoutSupport* pSupport,
  														   VkDescriptorSetVariableDescriptorCountLayoutSupport* pVarDescSetCountSupport);
@@ -21643,7 +21651,7 @@ index 534a414f..54fd0189 100644
  	bool readGPUCapturePipe() { char dummy; return _capturePipeFileDesc >= 0 && read(_capturePipeFileDesc, &dummy, 1) > 0; };
  
  	MVKPhysicalDevice* _physicalDevice = nullptr;
-@@ -1093,11 +1579,45 @@ protected:
+@@ -1093,11 +1587,45 @@ protected:
  
  	id<MTLFence> _barrierFences[kMVKBarrierStageCount][kMVKBarrierFenceCount];
  
@@ -21689,7 +21697,7 @@ index 534a414f..54fd0189 100644
  	MVKSmallVector<MVKPrivateDataSlot*> _privateDataSlots;
  	MVKSmallVector<bool> _privateDataSlotsAvailability;
  	MVKSmallVector<MVKSemaphoreImpl*> _awaitingSemaphores;
-@@ -1105,16 +1625,86 @@ protected:
+@@ -1105,16 +1633,87 @@ protected:
  	MVKSmallVector<MVKVisibilityBuffer> _visibilityBuffers;
  	MVKLiveResourceSet _liveResources;
  	std::mutex _rezLock;
@@ -21765,6 +21773,7 @@ index 534a414f..54fd0189 100644
 +	std::unordered_set<id> _residentHeaps;
 +	std::unordered_map<id, uint32_t> _residencyCounts;	// the allocations added to the set, and how many times
 +	MVKSmallVector<id<MTLAllocation>, 16> _residencyRemovals;
++	uint64_t _residencyRemovedSize = 0;	// the bytes of _residencyRemovals
 +	bool _isResidencySetDirty = false;
  #endif
  	uint32_t _visibilityBufferCount = 0;
@@ -21776,7 +21785,7 @@ index 534a414f..54fd0189 100644
  	int _capturePipeFileDesc = -1;
  	bool _isPerformanceTracking = false;
  	bool _isCurrentlyAutoGPUCapturing = false;
-@@ -1165,12 +1755,15 @@ public:
+@@ -1165,12 +1764,15 @@ public:
  
  	/** Device features available and enabled. */
  	const VkPhysicalDeviceFeatures& getEnabledFeatures() const { return _device->_enabledFeatures; }
@@ -21794,7 +21803,7 @@ index 534a414f..54fd0189 100644
  #include "MVKDeviceFeatureStructs.def"
  
  	/** Pointer to the Metal-specific features of the underlying physical device. */
-@@ -1275,6 +1868,62 @@ protected:
+@@ -1275,6 +1877,62 @@ protected:
  };
  
  
